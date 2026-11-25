@@ -1,0 +1,10 @@
+[Unit]
+Description=Synchroniser les profils OpenVPN chaque heure
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,10 @@
+[Unit]
+Description=Synchroniser le registre des profils OpenVPN et leur envoi
+Wants=network-online.target
+After=network-online.target openvpn-server@server.service
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=/usr/local/sbin/synchroniser-profils-openvpn
+TimeoutStartSec=30min
