@@ -14,7 +14,7 @@ import subprocess
 import sys
 import tempfile
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from email import policy
 from email.headerregistry import Address
 from email.message import EmailMessage
@@ -33,14 +33,20 @@ INSTALLER = Path('/usr/local/sbin/openvpn-install-ca30.sh')
 MANAGEMENT = '/run/openvpn-server/server.sock'
 UNIT = 'openvpn-server@server.service'
 SENDER = 'admin.runpsi@orange.fr'
-FILE_TIMEZONE = 'Asia/Dubai'
+FILE_TIMEZONE = 'Indian/Reunion'
 CERTIFICATE_DAYS = 2
+CAMPAIGN_START = date(2026, 11, 26)
 USER = re.compile(r'[a-z][a-z0-9_-]{0,23}\Z')
 CN_SUFFIX = re.compile(r'[0-9a-f]{16}\Z')
 
 
 def now():
     return datetime.now(timezone.utc)
+
+
+def campaign(instant):
+    local_date = instant.astimezone(ZoneInfo(FILE_TIMEZONE)).date()
+    return (local_date - CAMPAIGN_START).days // 2
 
 
 def run(*args, data=None, cwd=None, timeout=90, extra_env=None):
@@ -117,9 +123,10 @@ def read_state(path):
         pending = 0
         for profile in record['profiles']:
             cn = profile['cn']
-            if (set(profile) != {'cn', 'status'} or not cn.startswith(prefix)
+            if (set(profile) not in ({'cn', 'status'}, {'cn', 'status', 'campaign'}) or not cn.startswith(prefix)
                     or not CN_SUFFIX.fullmatch(cn[len(prefix):]) or cn in identifiers
-                    or profile['status'] not in {'pending', 'sent'}):
+                    or profile['status'] not in {'pending', 'sent'}
+                    or ('campaign' in profile and type(profile['campaign']) is not int)):
                 raise ValueError('Certificat invalide ou en double dans le registre.')
             identifiers.add(cn)
             pending += profile['status'] == 'pending'
@@ -282,17 +289,27 @@ class Synchronizer:
         record = self.state['users'].setdefault(user, {'retiring': False, 'profiles': []})
         if record['retiring']:
             return
+        current_campaign = campaign(now())
         certificates = read_index()
         for profile in list(record['profiles']):
             certificate = certificates.get(profile['cn'])
             if certificate is not None and not certificate.is_valid():
                 self.close_profile(record, profile)
+            elif 'campaign' not in profile:
+                issued = certificate.expires - timedelta(days=CERTIFICATE_DAYS) if certificate else now()
+                profile['campaign'] = campaign(issued)
+                self.save()
         pending = next((item for item in record['profiles'] if item['status'] == 'pending'), None)
+        if pending is not None and pending['campaign'] < current_campaign:
+            self.close_profile(record, pending)
+            pending = None
         if pending is None:
-            if any(item['cn'] in certificates and certificates[item['cn']].is_valid()
+            if any(item['campaign'] == current_campaign and item['cn'] in certificates
+                   and certificates[item['cn']].is_valid()
                    for item in record['profiles']):
                 return
-            pending = {'cn': f'gestion-{user}-{uuid4().hex[:16]}', 'status': 'pending'}
+            pending = {'cn': f'gestion-{user}-{uuid4().hex[:16]}', 'status': 'pending',
+                       'campaign': current_campaign}
             record['profiles'].append(pending)
             self.save()
 

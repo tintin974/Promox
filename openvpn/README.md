@@ -21,7 +21,7 @@ Le lot installe OpenVPN en UDP 1194, avec un réseau VPN `10.8.0.0/24`. Le serve
    sudo journalctl -u openvpn-profils.service -n 50 --no-pager
    ```
 
-Le timer vérifie la liste chaque minute et reprend après un arrêt de la VM. Chaque certificat est valable **48 heures**. Le script crée et envoie son remplaçant au premier passage après l’échéance. Une interruption est possible jusqu’à l’importation du nouveau profil. Les erreurs sont journalisées et les opérations en attente sont retentées.
+Le timer vérifie la liste chaque minute. La campagne commune démarre à **00 h 00, heure de La Réunion**, tous les deux jours à partir du 26 novembre 2026. Chaque certificat est valable **48 heures à partir de sa création**. Après un arrêt, la dernière campagne est rattrapée. L’heure d’arrivée du courriel dépend du relais. Une interruption est possible jusqu’à l’importation du nouveau profil.
 
 ## Gérer la liste
 
@@ -31,7 +31,7 @@ Modifier la liste sur la VM avec `sudoedit /etc/openvpn-profils/utilisateurs-vpn
 |---|---|
 | Ajouter une ligne | Créer et envoyer un profil pour l’utilisateur ajouté. |
 | Retirer une ligne | Annuler les envois en attente de cet utilisateur, révoquer tous ses certificats gérés encore valides et fermer leurs sessions actives. |
-| Renouvellement | À l’échéance de 48 h, fermer la session de l’ancien profil, puis créer et envoyer le profil de remplacement. |
+| Renouvellement | À chaque nouveau minuit de campagne, créer et envoyer un profil pour chaque utilisateur. L’ancien reste utilisable jusqu’à son échéance, puis sa session est fermée au prochain passage. |
 | Fichier absent, vide ou invalide | Suspendre la synchronisation et journaliser l’erreur. |
 | Fichier contenant uniquement `nom;email` | Liste valide de zéro utilisateur. Les accès gérés sont révoqués. |
 
