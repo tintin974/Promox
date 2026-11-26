@@ -1,31 +1,36 @@
-# OpenVPN sur une VM Debian 13 vierge — test 48 h
+# OpenVPN de test sur Debian 13
 
-Le lot installe OpenVPN en UDP 1194, avec un réseau VPN `10.8.0.0/24`. Le serveur crée sa CA pour 10 958 jours. Les clients utilisent le tunnel en IPv4. La configuration démarre avec les échanges entre clients VPN et le routage Internet et LAN désactivés.
+Le lot propose le port UDP 1194 et utilise le réseau VPN `10.8.0.0/24`. Le serveur crée sa CA pour 10 958 jours. Les clients utilisent le tunnel en IPv4. La configuration démarre avec les échanges entre clients VPN et le routage Internet et LAN désactivés.
 
 ## Installation depuis la console de la VM
 
 1. Préparer une IPv4 fixe sur la VM. L’adresse d’écoute utilisée dans la commande doit déjà être active.
-2. Copier les fichiers du lot dans un même répertoire. Préparer `utilisateurs-vpn.csv` à partir du fichier d’exemple. Vérifier les adresses, car le script envoie les profils aux destinataires indiqués.
-3. Lancer la commande suivante en adaptant le nom DNS accessible par les clients et l’adresse d’écoute.
+2. Extraire le lot dans un même répertoire. Lancer l’installateur interactif depuis ce répertoire.
 
    ```bash
-   bash -n installer-openvpn.sh && sudo bash installer-openvpn.sh vpn.exemple.fr 192.168.1.150 utilisateurs-vpn.csv
+   ./openvpn-test-48.sh install
    ```
 
-   Pour un essai local, il est possible de renseigner `192.168.1.150` à la place de `vpn.exemple.fr`. À l’invite du script, saisir le mot de passe dédié Orange du compte d’expédition `admin.runpsi@orange.fr`. La saisie est masquée et le secret est stocké dans un fichier local réservé à `root`. Les certificats et la tâche planifiée résident sur cette VM.
+   Renseigner le nom DNS public ou l’adresse de connexion des clients, l’IPv4 locale, le port, le protocole et la durée des certificats en jours entiers. Le script propose **2 jours**. Il enregistre la durée dans `/etc/openvpn-profils/duree-certificats`. Entrée pour démarrer avec un CSV vierge. Le relais SMTP Orange est proposé par défaut. Le mot de passe dédié est saisi à l’aveugle et stocké dans un fichier réservé à `root`.
 
-4. Pour exécuter une première synchronisation immédiatement, lancer la commande suivante. Elle peut envoyer des courriels aux adresses déjà présentes dans le CSV.
+3. Pour exécuter le premier contrôle dès maintenant, utiliser le menu de gestion ou les commandes suivantes. Elles peuvent envoyer des courriels aux adresses déjà présentes dans le CSV.
 
    ```bash
    sudo systemctl start openvpn-profils.service
    sudo journalctl -u openvpn-profils.service -n 50 --no-pager
    ```
 
-Le timer vérifie les ajouts et les retraits du CSV **à chaque heure pleine, heure de La Réunion**. La campagne commune démarre à **00 h 00, heure de La Réunion**, tous les deux jours à partir du 26 novembre 2026. Elle concerne tous les utilisateurs présents, quelle que soit la validité restante de leur certificat. Chaque nouveau certificat est valable **48 heures à partir de sa création**. Après un arrêt, la dernière campagne est rattrapée. L’heure d’arrivée du courriel dépend du relais. Une interruption est possible jusqu’à l’importation du nouveau profil.
+Le timer vérifie les ajouts et les retraits du CSV **à chaque heure pleine, heure de La Réunion**. La campagne commune démarre à **00 h 00, heure de La Réunion**, tous les deux jours à partir du 26 novembre 2026. Elle concerne tous les utilisateurs présents, quelle que soit la validité restante de leur certificat. La durée choisie s’applique aux certificats nouvellement créés. Avec une durée inférieure à deux jours, le contrôle horaire doit aussi remplacer les certificats expirés entre deux campagnes. Après un arrêt, la dernière campagne est rattrapée.
 
 ## Gérer la liste
 
-Modifier la liste sur la VM avec `sudoedit /etc/openvpn-profils/utilisateurs-vpn.csv`. Le nom en minuscules sert d’identifiant et doit être unique. Une même adresse e-mail peut correspondre à plusieurs utilisateurs. La liste accepte les fichiers UTF-8 avec ou sans BOM et les fins de ligne Windows.
+```bash
+./openvpn-test-48.sh manage
+```
+
+Le menu affiche les clients, leur dernière connexion observée et l’expiration de leur dernier certificat. Les ajouts et les retraits modifient `/etc/openvpn-profils/utilisateurs-vpn.csv`. Choisir **Synchroniser maintenant** pour les traiter tout de suite, ou attendre l’heure pleine. Le nom en minuscules sert d’identifiant et doit être unique. Une même adresse e-mail peut correspondre à plusieurs utilisateurs.
+
+Sur une VM de test déjà installée, `manage` met à jour le script de synchronisation en conservant la liste et les certificats. Au premier lancement, il demande la durée des futurs certificats si elle n’est pas enregistrée. L’activation facultative de l’historique redémarre OpenVPN et coupe les sessions en cours. Les connexions terminées avant cette activation ne sont pas récupérées.
 
 | Modification | Effet au prochain passage |
 |---|---|

@@ -24,7 +24,20 @@ source /etc/os-release
 endpoint=$1
 bind_ip=$2
 list=$3
+port=${VPN_PORT:-1194}
+protocol=${VPN_PROTOCOL:-udp}
+certificate_days=${VPN_CERT_DAYS:-2}
+smtp_host=${VPN_SMTP_HOST:-smtp.orange.fr}
+smtp_port=${VPN_SMTP_PORT:-465}
+smtp_starttls=${VPN_SMTP_STARTTLS:-off}
+smtp_sender=${VPN_SMTP_SENDER:-admin.runpsi@orange.fr}
 [[ $endpoint =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}$ ]] || die 'Indiquer un nom DNS ou une IPv4.'
+[[ $port =~ ^[1-9][0-9]{0,4}$ && $port -le 65535 && $smtp_port =~ ^[1-9][0-9]{0,4}$ && $smtp_port -le 65535 ]] || die 'Port invalide.'
+[[ $protocol == udp || $protocol == tcp ]] || die 'Protocole VPN attendu : udp ou tcp.'
+[[ $certificate_days =~ ^[1-9][0-9]{0,3}$ && $certificate_days -le 3650 ]] || die 'Indiquer une durée de 1 à 3650 jours.'
+[[ $smtp_host =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}$ ]] || die 'Serveur SMTP invalide.'
+[[ $smtp_starttls == on || $smtp_starttls == off ]] || die 'STARTTLS attendu : on ou off.'
+[[ $smtp_sender =~ ^[a-zA-Z0-9._+%-]+@[a-zA-Z0-9.-]+$ ]] || die 'Adresse expéditrice invalide.'
 [[ -f $list && -r $list ]] || die "CSV introuvable ou illisible : $list."
 bundle=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 config=/etc/openvpn-profils
@@ -72,6 +85,11 @@ python3 "$bundle/synchroniser-profils.py" --verifier-csv "$list"
 
 install -d -m 0700 "$config" "$state" "$state/profils"
 printf '%s\n' "$expected" > "$marker"
+if [[ ! -e $config/duree-certificats ]]; then
+    printf '%s\n' "$certificate_days" > "$config/duree-certificats"
+elif [[ $(cat "$config/duree-certificats") != "$certificate_days" ]]; then
+    die 'La durée saisie diffère de celle enregistrée lors de la première installation.'
+fi
 if [[ ! -e $config/utilisateurs-vpn.csv ]]; then
     install -m 0600 -- "$list" "$config/utilisateurs-vpn.csv"
 fi
@@ -80,7 +98,7 @@ if [[ ! -e $state/registre.json ]]; then
     printf '{"users":{}}\n' > "$state/registre.json"
 fi
 if [[ ! -s $config/smtp-password ]]; then
-    IFS= read -r -s -p 'Mot de passe dédié Orange : ' secret </dev/tty || die 'Saisie interrompue.'
+    IFS= read -r -s -p 'Mot de passe dédié SMTP : ' secret </dev/tty || die 'Saisie interrompue.'
     printf '\n'
     [[ -n $secret ]] || die 'Mot de passe dédié vide.'
     printf '%s\n' "$secret" > "$config/smtp-password"
@@ -88,16 +106,16 @@ if [[ ! -s $config/smtp-password ]]; then
 fi
 chmod 0600 "$config/smtp-password"
 if [[ ! -e $config/msmtprc ]]; then
-    cat > "$config/msmtprc" <<'CONF'
+    cat > "$config/msmtprc" <<CONF
 account vpn
-host smtp.orange.fr
-port 465
+host $smtp_host
+port $smtp_port
 tls on
-tls_starttls off
+tls_starttls $smtp_starttls
 tls_certcheck on
 auth on
-user admin.runpsi@orange.fr
-from admin.runpsi@orange.fr
+user $smtp_sender
+from $smtp_sender
 passwordeval /usr/bin/cat /etc/openvpn-profils/smtp-password
 CONF
 fi
@@ -139,7 +157,7 @@ if [[ ! -f $server ]]; then
         install -m 0644 -- /dev/null "$openvpn_repo_key"
     fi
     "$installer" install --ip "$bind_ip" --endpoint "$endpoint" --endpoint-type 4 \
-        --protocol udp --port 1194 --subnet-ipv4 10.8.0.0 \
+        --protocol "$protocol" --port "$port" --subnet-ipv4 10.8.0.0 \
         --no-client-ipv6 --no-route-internet --no-client-to-client --auth-mode pki --no-client
 fi
 
@@ -167,10 +185,11 @@ elif [[ $configured != "$bind_ip" ]]; then
     die "OpenVPN utilise déjà une autre directive local : $configured."
 fi
 systemctl is-active --quiet "$unit" || die 'OpenVPN n’est pas actif.'
-ss -Hlun 'sport = :1194' | awk -v expected="$bind_ip:1194" '
+if [[ $protocol == udp ]]; then ss_flag=-Hlun; else ss_flag=-Hltn; fi
+ss "$ss_flag" "sport = :$port" | awk -v expected="$bind_ip:$port" '
     $4 == expected { found=1 }
     END { exit !found }
-' || die "OpenVPN n’écoute pas sur $bind_ip:1194."
+' || die "OpenVPN n’écoute pas sur $bind_ip:$port ($protocol)."
 grep -qE '^crl-verify[[:space:]]+crl\.pem([[:space:]]|$)' "$server" || die 'CRL OpenVPN non configurée.'
 [[ -S /run/openvpn-server/server.sock ]] || die 'Socket de gestion OpenVPN indisponible.'
 

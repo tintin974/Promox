@@ -2,6 +2,7 @@
 """Synchronise le registre CSV des accès OpenVPN avec la PKI et l’envoi SMTP."""
 
 import argparse
+from contextlib import contextmanager
 import csv
 import fcntl
 import io
@@ -32,12 +33,12 @@ PKI = EASYRSA / 'pki'
 INSTALLER = Path('/usr/local/sbin/openvpn-install-ca30.sh')
 MANAGEMENT = '/run/openvpn-server/server.sock'
 UNIT = 'openvpn-server@server.service'
-SENDER = 'admin.runpsi@orange.fr'
 FILE_TIMEZONE = 'Indian/Reunion'
-CERTIFICATE_DAYS = 2
 CAMPAIGN_START = date(2026, 11, 26)
+CONNECTION_HISTORY = Path('/var/lib/openvpn-profils-connexions')
 USER = re.compile(r'[a-z][a-z0-9_-]{0,23}\Z')
 CN_SUFFIX = re.compile(r'[0-9a-f]{16}\Z')
+MANAGED_CN = re.compile(r'gestion-([a-z][a-z0-9_-]{0,23})-[0-9a-f]{16}\Z')
 
 
 def now():
@@ -78,11 +79,25 @@ def read_users(path, private=False):
             user, email = (field.strip() for field in row)
             if not USER.fullmatch(user) or user in users:
                 raise ValueError(f'Ligne {rows.line_num} : nom invalide ou en double.')
-            recipient = Address(addr_spec=email)
-            if not email.isascii() or not recipient.domain or recipient.addr_spec != email:
+            if not valid_email(email):
                 raise ValueError(f'Ligne {rows.line_num} : adresse e-mail invalide.')
             users[user] = email
         return users
+
+
+def valid_email(email):
+    try:
+        recipient = Address(addr_spec=email)
+        return email.isascii() and bool(recipient.domain) and recipient.addr_spec == email
+    except ValueError:
+        return False
+
+
+def certificate_days():
+    days = int(read_private(CONFIG / 'duree-certificats').decode('ascii').strip())
+    if not 1 <= days <= 3650:
+        raise ValueError('Durée des certificats attendue : de 1 à 3650 jours.')
+    return days
 
 
 def read_private(path):
@@ -123,10 +138,11 @@ def read_state(path):
         pending = 0
         for profile in record['profiles']:
             cn = profile['cn']
-            if (set(profile) not in ({'cn', 'status'}, {'cn', 'status', 'campaign'}) or not cn.startswith(prefix)
+            if (set(profile) - {'campaign', 'days'} != {'cn', 'status'} or not cn.startswith(prefix)
                     or not CN_SUFFIX.fullmatch(cn[len(prefix):]) or cn in identifiers
                     or profile['status'] not in {'pending', 'sent'}
-                    or ('campaign' in profile and type(profile['campaign']) is not int)):
+                    or ('campaign' in profile and type(profile['campaign']) is not int)
+                    or ('days' in profile and (type(profile['days']) is not int or not 1 <= profile['days'] <= 3650))):
                 raise ValueError('Certificat invalide ou en double dans le registre.')
             identifiers.add(cn)
             pending += profile['status'] == 'pending'
@@ -230,11 +246,16 @@ def send_profile(user, email, cn, expires, start, profile):
     local_start = start.astimezone(ZoneInfo(FILE_TIMEZONE))
     attachment = f'{user}{local_start:%Y%m%d}.ovpn'
     message = EmailMessage(policy=policy.SMTP)
-    message['From'] = SENDER
+    smtp = read_private(CONFIG / 'msmtprc').decode('utf-8')
+    sender = next((line.split(None, 1)[1].strip() for line in smtp.splitlines()
+                   if line.split()[:1] == ['from'] and len(line.split()) > 1), '')
+    if not valid_email(sender):
+        raise ValueError('Adresse expéditrice introuvable dans la configuration SMTP.')
+    message['From'] = sender
     message['To'] = email
     message['Subject'] = f'Profil OpenVPN – {user}'
     message['Date'] = format_datetime(start, usegmt=True)
-    message['Message-ID'] = f'<{cn}@orange.fr>'
+    message['Message-ID'] = f'<{cn}@{Address(addr_spec=sender).domain}>'
     message.set_content(
         f'Enregistre et importe le fichier joint dans OpenVPN Connect.\n'
         f'Expiration du certificat : {expires:%Y-%m-%d %H:%M:%S} UTC.\n'
@@ -252,6 +273,7 @@ class Synchronizer:
         self.spool = directory / 'profils'
         self.path = directory / 'registre.json'
         self.state = read_state(self.path)
+        self.days = certificate_days()
 
     def save(self):
         atomic_write(self.path, json.dumps(self.state, indent=2).encode('utf-8') + b'\n')
@@ -296,7 +318,7 @@ class Synchronizer:
             if certificate is not None and not certificate.is_valid():
                 self.close_profile(record, profile)
             elif 'campaign' not in profile:
-                issued = certificate.expires - timedelta(days=CERTIFICATE_DAYS) if certificate else now()
+                issued = certificate.expires - timedelta(days=profile.get('days', 2)) if certificate else now()
                 profile['campaign'] = campaign(issued)
                 self.save()
         pending = next((item for item in record['profiles'] if item['status'] == 'pending'), None)
@@ -309,22 +331,26 @@ class Synchronizer:
                    for item in record['profiles']):
                 return
             pending = {'cn': f'gestion-{user}-{uuid4().hex[:16]}', 'status': 'pending',
-                       'campaign': current_campaign}
+                       'campaign': current_campaign, 'days': self.days}
             record['profiles'].append(pending)
             self.save()
 
         cn = pending['cn']
+        days = pending.get('days', 2) if certificates.get(cn) else self.days
         draft = self.spool / f'{cn}.ovpn'
         certificate = certificates.get(cn)
         try:
             if certificate is None:
+                if pending.get('days') != days:
+                    pending['days'] = days
+                    self.save()
                 draft.unlink(missing_ok=True)
-                run(str(INSTALLER), '--no-log', 'client', 'add', cn, '--cert-days', str(CERTIFICATE_DAYS),
+                run(str(INSTALLER), '--no-log', 'client', 'add', cn, '--cert-days', str(days),
                     '--output', str(draft), cwd=self.spool)
                 certificate = read_index()[cn]
             if not certificate.is_valid():
                 raise ValueError(f'Certificat en attente invalide : {cn}.')
-            profile, start = verify_profile(draft, cn, certificate.expires, CERTIFICATE_DAYS)
+            profile, start = verify_profile(draft, cn, certificate.expires, days)
         except (OSError, KeyError, ValueError, subprocess.SubprocessError):
             self.close_profile(record, pending)
             raise
@@ -355,9 +381,137 @@ class Synchronizer:
         return int(bool(errors))
 
 
+def connected_clients():
+    connections = {}
+    fields = None
+    with socket.socket(socket.AF_UNIX) as channel:
+        channel.settimeout(5)
+        channel.connect(MANAGEMENT)
+        channel.sendall(b'status 3\n')
+        with channel.makefile('r', encoding='utf-8', errors='replace') as response:
+            for line in response:
+                row = line.rstrip('\r\n').split('\t')
+                if row[:2] == ['HEADER', 'CLIENT_LIST']:
+                    fields = row[2:]
+                elif row[0] == 'CLIENT_LIST' and fields is not None:
+                    record = dict(zip(fields, row[1:]))
+                    match = MANAGED_CN.fullmatch(record.get('Common Name', ''))
+                    if match:
+                        joined = int(record['Connected Since (time_t)'])
+                        user = match[1]
+                        connections[user] = max(joined, connections.get(user, 0))
+                elif row[0] == 'END':
+                    return connections
+                elif row[0].startswith('ERROR:'):
+                    break
+    raise ValueError('Réponse incomplète du socket OpenVPN.')
+
+
+def last_connection(user):
+    try:
+        fd = os.open(CONNECTION_HISTORY / user, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, 'rb') as stream:
+            if stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                timestamp = int(stream.read(24))
+                if 0 < timestamp <= int(now().timestamp()):
+                    return timestamp
+    except (OSError, ValueError):
+        pass
+    return 0
+
+
+def local_time(instant):
+    return instant.astimezone(ZoneInfo(FILE_TIMEZONE)).strftime('%Y-%m-%d %H:%M:%S')
+
+
+def show_clients(users):
+    state = read_state(STATE / 'registre.json')['users']
+    certificates = read_index()
+    try:
+        connected = connected_clients()
+    except (OSError, ValueError, KeyError) as error:
+        print(f'État des connexions indisponible : {error}')
+        connected = None
+    print('Nom | État | Dernière connexion (La Réunion) | Expiration du dernier certificat')
+    for user in sorted(users.keys() | state.keys()):
+        if connected is None:
+            online, current = 'inconnu', 0
+        else:
+            current = connected.get(user, 0)
+            online = 'connecté' if current else 'déconnecté'
+        if user not in users:
+            online += ' / retrait en attente'
+        last = max(last_connection(user), current)
+        seen = local_time(datetime.fromtimestamp(last, timezone.utc)) if last else 'aucune enregistrée'
+        dates = [certificates[item['cn']].expires for item in state.get(user, {}).get('profiles', [])
+                 if item['cn'] in certificates and certificates[item['cn']].is_valid()]
+        expires = local_time(max(dates)) if dates else 'aucun valide'
+        print(f'{user} | {online} | {seen} | {expires}')
+
+
+@contextmanager
+def locked():
+    with (STATE / 'synchronisation.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def save_users(path, users):
+    stream = io.StringIO(newline='')
+    rows = csv.writer(stream, delimiter=';', lineterminator='\n')
+    rows.writerow(('nom', 'email'))
+    rows.writerows(users.items())
+    atomic_write(path, stream.getvalue().encode('utf-8'))
+
+
+def manage_clients(path):
+    actions = '\n1. Lister les clients\n2. Ajouter au CSV\n3. Retirer du CSV\n4. Synchroniser maintenant\n0. Quitter\n'
+    while True:
+        print(actions)
+        try:
+            choice = input('Choix : ').strip()
+            if choice == '0':
+                return 0
+            if choice in {'2', '3'}:
+                user = input('Nom du client : ').strip()
+                if not USER.fullmatch(user):
+                    raise ValueError('Nom invalide. Utiliser des minuscules, chiffres, _ ou -.')
+                if choice == '2':
+                    email = input('Adresse e-mail : ').strip()
+                    if not valid_email(email):
+                        raise ValueError('Adresse e-mail invalide.')
+                elif input(f'Retirer {user} et révoquer ses certificats ? [o/N] ').strip().lower() != 'o':
+                    continue
+            elif choice not in {'1', '4'}:
+                raise ValueError('Choix inconnu.')
+            with locked():
+                users = read_users(path, private=True)
+                if choice == '1':
+                    show_clients(users)
+                elif choice == '4':
+                    if Synchronizer(users, STATE, path).sync():
+                        print('Le traitement a signalé des erreurs. Les opérations en attente seront retentées.')
+                else:
+                    if choice == '2':
+                        if user in users:
+                            raise ValueError('Ce nom existe déjà dans le CSV.')
+                        users[user] = email
+                    else:
+                        if user not in users:
+                            raise ValueError('Ce nom ne figure pas dans le CSV.')
+                        del users[user]
+                    save_users(path, users)
+                    print('CSV mis à jour. Traitement à la prochaine heure pleine ou via le choix 4.')
+        except EOFError:
+            return 0
+        except (OSError, ValueError, KeyError, csv.Error) as error:
+            print(f'Erreur : {error}', file=sys.stderr)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--verifier-csv', type=Path, help='Contrôle la liste sans agir sur le VPN.')
+    parser.add_argument('--manage', action='store_true', help='Ouvre le menu de gestion des clients.')
     args = parser.parse_args()
     if args.verifier_csv:
         print(f'CSV valide : {len(read_users(args.verifier_csv))} utilisateur(s).')
@@ -365,9 +519,10 @@ def main():
     if os.geteuid() != 0:
         raise ValueError('La synchronisation doit être exécutée par root.')
     os.umask(0o077)
-    with (STATE / 'synchronisation.lock').open('a') as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        csv_path = CONFIG / 'utilisateurs-vpn.csv'
+    csv_path = CONFIG / 'utilisateurs-vpn.csv'
+    if args.manage:
+        return manage_clients(csv_path)
+    with locked():
         users = read_users(csv_path, private=True)
         return Synchronizer(users, STATE, csv_path).sync()
 
