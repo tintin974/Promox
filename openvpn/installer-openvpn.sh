@@ -32,7 +32,7 @@ state=/var/lib/openvpn-profils
 server=/etc/openvpn/server/server.conf
 pki=/etc/openvpn/server/easy-rsa/pki
 installer=/usr/local/sbin/openvpn-install-ca30.sh
-marker=$config/installation-v2
+marker=$config/installation-test-48h
 revision=ad22fd9eb0c8569a885f836ef6e37576d8702e9f
 original_sha=f10e139ee7f7a52fc022208c1c9ac110093605bddbe7e3fa19897d1af0c77c51
 patched_sha=aaaa364c67dbbc504191ac486f6b4042b0bf57084fa3de31bb8b69f965267aee
@@ -164,5 +164,5 @@ install -o root -g root -m 0750 "$bundle/synchroniser-profils.py" /usr/local/sbi
 install -o root -g root -m 0644 "$bundle/openvpn-profils.service" "$bundle/openvpn-profils.timer" /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now openvpn-profils.timer
-printf '\nSynchronisation horaire active. CSV : %s\n' "$config/utilisateurs-vpn.csv"
+printf '\nSynchronisation chaque minute active. CSV : %s\n' "$config/utilisateurs-vpn.csv"
 printf 'Pour lancer le premier traitement : sudo systemctl start openvpn-profils.service\n'

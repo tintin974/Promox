@@ -34,25 +34,13 @@ MANAGEMENT = '/run/openvpn-server/server.sock'
 UNIT = 'openvpn-server@server.service'
 SENDER = 'admin.runpsi@orange.fr'
 FILE_TIMEZONE = 'Asia/Dubai'
-MIGRATION = timedelta(days=30)
+CERTIFICATE_DAYS = 2
 USER = re.compile(r'[a-z][a-z0-9_-]{0,23}\Z')
 CN_SUFFIX = re.compile(r'[0-9a-f]{16}\Z')
 
 
 def now():
     return datetime.now(timezone.utc)
-
-
-def campaign_year(instant):
-    local_date = instant.astimezone(ZoneInfo(FILE_TIMEZONE)).date()
-    return local_date.year if local_date.month == 12 else local_date.year - 1
-
-
-def validity_days(instant):
-    issued = instant.astimezone(ZoneInfo(FILE_TIMEZONE)).date()
-    day = 28 if (issued.month, issued.day) == (2, 29) else issued.day
-    anniversary = issued.replace(year=issued.year + 1, day=day)
-    return (anniversary + MIGRATION - issued).days
 
 
 def run(*args, data=None, cwd=None, timeout=90, extra_env=None):
@@ -129,15 +117,10 @@ def read_state(path):
         pending = 0
         for profile in record['profiles']:
             cn = profile['cn']
-            if (set(profile) != {'cn', 'status', 'campaign', 'days', 'retire_at'} or not cn.startswith(prefix)
+            if (set(profile) != {'cn', 'status'} or not cn.startswith(prefix)
                     or not CN_SUFFIX.fullmatch(cn[len(prefix):]) or cn in identifiers
-                    or profile['status'] not in {'pending', 'sent'}
-                    or type(profile['campaign']) is not int or profile['days'] not in {395, 396}):
+                    or profile['status'] not in {'pending', 'sent'}):
                 raise ValueError('Certificat invalide ou en double dans le registre.')
-            if profile['retire_at'] is not None:
-                deadline = datetime.fromisoformat(profile['retire_at'])
-                if deadline.utcoffset() != timedelta(0) or profile['status'] != 'sent':
-                    raise ValueError('Date de fin de migration invalide dans le registre.')
             identifiers.add(cn)
             pending += profile['status'] == 'pending'
         if pending > 1:
@@ -299,22 +282,17 @@ class Synchronizer:
         record = self.state['users'].setdefault(user, {'retiring': False, 'profiles': []})
         if record['retiring']:
             return
-        instant = now()
-        year = campaign_year(instant)
-        for profile in list(record['profiles']):
-            retire_at = profile['retire_at']
-            if ((retire_at is not None and datetime.fromisoformat(retire_at) <= instant)
-                    or (profile['status'] == 'pending' and profile['campaign'] < year)):
-                self.close_profile(record, profile)
         certificates = read_index()
+        for profile in list(record['profiles']):
+            certificate = certificates.get(profile['cn'])
+            if certificate is not None and not certificate.is_valid():
+                self.close_profile(record, profile)
         pending = next((item for item in record['profiles'] if item['status'] == 'pending'), None)
         if pending is None:
-            if any(item['campaign'] == year and item['cn'] in certificates
-                   and certificates[item['cn']].is_valid()
+            if any(item['cn'] in certificates and certificates[item['cn']].is_valid()
                    for item in record['profiles']):
                 return
-            pending = {'cn': f'gestion-{user}-{uuid4().hex[:16]}', 'status': 'pending',
-                       'campaign': year, 'days': validity_days(instant), 'retire_at': None}
+            pending = {'cn': f'gestion-{user}-{uuid4().hex[:16]}', 'status': 'pending'}
             record['profiles'].append(pending)
             self.save()
 
@@ -324,12 +302,12 @@ class Synchronizer:
         try:
             if certificate is None:
                 draft.unlink(missing_ok=True)
-                run(str(INSTALLER), '--no-log', 'client', 'add', cn, '--cert-days', str(pending['days']),
+                run(str(INSTALLER), '--no-log', 'client', 'add', cn, '--cert-days', str(CERTIFICATE_DAYS),
                     '--output', str(draft), cwd=self.spool)
                 certificate = read_index()[cn]
             if not certificate.is_valid():
                 raise ValueError(f'Certificat en attente invalide : {cn}.')
-            profile, start = verify_profile(draft, cn, certificate.expires, pending['days'])
+            profile, start = verify_profile(draft, cn, certificate.expires, CERTIFICATE_DAYS)
         except (OSError, KeyError, ValueError, subprocess.SubprocessError):
             self.close_profile(record, pending)
             raise
@@ -338,10 +316,6 @@ class Synchronizer:
         if read_users(self.csv_path, private=True).get(user) != self.users[user]:
             raise ValueError('Utilisateur ou adresse modifiés pendant le traitement. Nouvel examen au prochain passage.')
         send_profile(user, self.users[user], cn, certificate.expires, start, profile)
-        deadline = (now() + MIGRATION).isoformat()
-        for older in record['profiles']:
-            if older['status'] == 'sent' and older['retire_at'] is None:
-                older['retire_at'] = deadline
         pending['status'] = 'sent'
         self.save()
         draft.unlink(missing_ok=True)

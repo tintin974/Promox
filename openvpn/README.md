@@ -1,4 +1,4 @@
-# OpenVPN sur une VM Debian 13 vierge
+# OpenVPN sur une VM Debian 13 vierge — test 48 h
 
 Le lot installe OpenVPN en UDP 1194, avec un réseau VPN `10.8.0.0/24`. Le serveur crée sa CA pour 10 958 jours. Les clients utilisent le tunnel en IPv4. La configuration démarre avec les échanges entre clients VPN et le routage Internet et LAN désactivés.
 
@@ -21,7 +21,7 @@ Le lot installe OpenVPN en UDP 1194, avec un réseau VPN `10.8.0.0/24`. Le serve
    sudo journalctl -u openvpn-profils.service -n 50 --no-pager
    ```
 
-Le timer lance la synchronisation chaque heure et reprend après un arrêt de la VM. La campagne annuelle commence le **1er décembre (UTC+4)**, au premier passage après minuit. En cas d’arrêt, le prochain passage traite la dernière campagne échue. Les erreurs de création, de révocation ou de remise SMTP sont journalisées et les opérations en attente sont retentées. La remise dans la boîte du destinataire dépend aussi du relais et de la disponibilité de la messagerie.
+Le timer vérifie la liste chaque minute et reprend après un arrêt de la VM. Chaque certificat est valable **48 heures**. Le script crée et envoie son remplaçant au premier passage après l’échéance. Une interruption est possible jusqu’à l’importation du nouveau profil. Les erreurs sont journalisées et les opérations en attente sont retentées.
 
 ## Gérer la liste
 
@@ -29,14 +29,13 @@ Modifier la liste sur la VM avec `sudoedit /etc/openvpn-profils/utilisateurs-vpn
 
 | Modification | Effet au prochain passage |
 |---|---|
-| Ajouter une ligne | Créer et envoyer un profil pour l’utilisateur ajouté. Un profil créé pendant la campagne annuelle compte pour cette campagne. |
+| Ajouter une ligne | Créer et envoyer un profil pour l’utilisateur ajouté. |
 | Retirer une ligne | Annuler les envois en attente de cet utilisateur, révoquer tous ses certificats gérés encore valides et fermer leurs sessions actives. |
-| Campagne du 1er décembre | Créer et envoyer un profil à chaque utilisateur de la liste, y compris si le précédent certificat est récent. Une relance du timer ne crée pas de doublon pour une campagne déjà traitée. |
-| Fin de la migration | Après acceptation du nouveau profil par Orange, laisser l’ancien utilisable jusqu’à 30 jours, dans la limite de son échéance. Au premier passage après ce délai, révoquer l’ancien certificat s’il est toujours valide et fermer sa session. |
+| Renouvellement | À l’échéance de 48 h, fermer la session de l’ancien profil, puis créer et envoyer le profil de remplacement. |
 | Fichier absent, vide ou invalide | Suspendre la synchronisation et journaliser l’erreur. |
 | Fichier contenant uniquement `nom;email` | Liste valide de zéro utilisateur. Les accès gérés sont révoqués. |
 
-Chaque nouveau certificat est valable un an calendaire plus 30 jours, soit 395 ou 396 jours selon l’année. Les pièces jointes `nomAAAAMMJJ.ovpn` sont envoyées directement avec leur clé privée, comme pour le premier essai. La date du nom est calculée en UTC+4. Le script de synchronisation possède son propre registre dans `/var/lib/openvpn-profils/registre.json`. Conserver ce registre avec la PKI dans les sauvegardes de la VM.
+Les pièces jointes `nomAAAAMMJJ.ovpn` sont envoyées directement avec leur clé privée, comme pour le premier essai. La date du nom est calculée en UTC+4. Le script de synchronisation possède son propre registre dans `/var/lib/openvpn-profils/registre.json`. Conserver ce registre avec la PKI dans les sauvegardes de la VM.
 
 ### Vérifier la liste avant une synchronisation
 
