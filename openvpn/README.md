@@ -21,7 +21,7 @@ Le lot installe OpenVPN en UDP 1194, avec un réseau VPN `10.8.0.0/24`. Le serve
    sudo journalctl -u openvpn-profils.service -n 50 --no-pager
    ```
 
-Le timer vérifie la liste chaque minute. La campagne commune démarre à **00 h 00, heure de La Réunion**, tous les deux jours à partir du 26 novembre 2026. Chaque certificat est valable **48 heures à partir de sa création**. Après un arrêt, la dernière campagne est rattrapée. L’heure d’arrivée du courriel dépend du relais. Une interruption est possible jusqu’à l’importation du nouveau profil.
+Le timer vérifie les ajouts et les retraits du CSV **à chaque heure pleine, heure de La Réunion**. La campagne commune démarre à **00 h 00, heure de La Réunion**, tous les deux jours à partir du 26 novembre 2026. Elle concerne tous les utilisateurs présents, quelle que soit la validité restante de leur certificat. Chaque nouveau certificat est valable **48 heures à partir de sa création**. Après un arrêt, la dernière campagne est rattrapée. L’heure d’arrivée du courriel dépend du relais. Une interruption est possible jusqu’à l’importation du nouveau profil.
 
 ## Gérer la liste
 

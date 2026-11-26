@@ -1,8 +1,8 @@
 [Unit]
-Description=Vérifier les profils OpenVPN chaque minute
+Description=Vérifier les profils OpenVPN chaque heure
 
 [Timer]
-OnCalendar=*-*-* *:*:00
+OnCalendar=*-*-* *:00:00 Indian/Reunion
 Persistent=true
 AccuracySec=1s
 

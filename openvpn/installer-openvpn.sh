@@ -164,5 +164,5 @@ install -o root -g root -m 0750 "$bundle/synchroniser-profils.py" /usr/local/sbi
 install -o root -g root -m 0644 "$bundle/openvpn-profils.service" "$bundle/openvpn-profils.timer" /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now openvpn-profils.timer
-printf '\nSynchronisation chaque minute active. CSV : %s\n' "$config/utilisateurs-vpn.csv"
+printf '\nSynchronisation horaire active. CSV : %s\n' "$config/utilisateurs-vpn.csv"
 printf 'Pour lancer le premier traitement : sudo systemctl start openvpn-profils.service\n'
