@@ -86,8 +86,9 @@ broadcast=$(( network | (0xffffffff ^ mask_number) ))
     die 'Adresse et passerelle doivent être deux adresses utilisables du même sous-réseau.'
 if [[ -n $dns ]]; then
     ipv4_number "$dns" >/dev/null || die 'DNS IPv4 invalide.'
-    [[ -f /etc/resolv.conf && ! -L /etc/resolv.conf ]] ||
-        die '/etc/resolv.conf est géré autrement. Relancer sans --dns et configurer le DNS selon son gestionnaire.'
+    if [[ -L /etc/resolv.conf && $(readlink -m /etc/resolv.conf) != /run/resolvconf/resolv.conf ]]; then
+        die '/etc/resolv.conf est géré par un autre résolveur. Relancer sans --dns et configurer ce résolveur.'
+    fi
 fi
 
 primary=/etc/network/interfaces
@@ -180,10 +181,6 @@ awk -v host="$machine" -v old="$old_machine" '
     { print }
     END { if (!found) print "127.0.1.1\t" host }
 ' /etc/hosts > "$work/hosts"
-if [[ -n $dns ]]; then
-    awk -v dns="$dns" '$1 != "nameserver" { print } END { print "nameserver " dns }' \
-        /etc/resolv.conf > "$work/resolv"
-fi
 
 cat > "$work/infos-serveur" <<'INFO'
 #!/bin/sh
@@ -205,7 +202,7 @@ case \$- in
 esac
 PROFILE
 
-apt-get update
+apt-get -o APT::Update::Error-Mode=any update
 apt-get install -y --no-install-recommends sudo adduser mc openssh-server curl ca-certificates iproute2 ifupdown
 
 for file in "${inputs[@]}"; do
@@ -238,10 +235,19 @@ save_file() {
     stage=''
 }
 
+if [[ -n $dns ]]; then
+    if [[ -e /etc/resolv.conf || -L /etc/resolv.conf ]]; then
+        cp -a --parents -- /etc/resolv.conf "$backup_dir"
+    fi
+    apt-get install -y --no-install-recommends resolvconf
+    [[ -L /etc/resolv.conf && $(readlink -m /etc/resolv.conf) == /run/resolvconf/resolv.conf ]] ||
+        die 'resolvconf est installé, mais /etc/resolv.conf ne pointe pas vers le fichier du résolveur.'
+    printf 'nameserver %s\n' "$dns" | resolvconf -a "$interface.inet"
+fi
+
 save_file "$work/hostname" /etc/hostname 0644
 save_file "$work/hosts" /etc/hosts 0644
 save_file "$work/network" "$network_file" 0644
-if [[ -n $dns ]]; then save_file "$work/resolv" /etc/resolv.conf 0644; fi
 save_file "$work/infos-serveur" /usr/local/bin/infos-serveur 0755
 save_file "$work/connexion" /etc/profile.d/90-serveur-info.sh 0644
 chmod 0755 /usr/local/bin/infos-serveur

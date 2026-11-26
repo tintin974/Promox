@@ -27,6 +27,7 @@ list=$3
 port=${VPN_PORT:-1194}
 protocol=${VPN_PROTOCOL:-udp}
 certificate_days=${VPN_CERT_DAYS:-2}
+profile_prefix=${VPN_PROFILE_PREFIX:-serveur}
 smtp_host=${VPN_SMTP_HOST:-smtp.orange.fr}
 smtp_port=${VPN_SMTP_PORT:-465}
 smtp_starttls=${VPN_SMTP_STARTTLS:-off}
@@ -35,6 +36,7 @@ smtp_sender=${VPN_SMTP_SENDER:-admin.runpsi@orange.fr}
 [[ $port =~ ^[1-9][0-9]{0,4}$ && $port -le 65535 && $smtp_port =~ ^[1-9][0-9]{0,4}$ && $smtp_port -le 65535 ]] || die 'Port invalide.'
 [[ $protocol == udp || $protocol == tcp ]] || die 'Protocole VPN attendu : udp ou tcp.'
 [[ $certificate_days =~ ^[1-9][0-9]{0,3}$ && $certificate_days -le 3650 ]] || die 'Indiquer une durée de 1 à 3650 jours.'
+[[ $profile_prefix =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,31}$ ]] || die 'Préfixe de fichiers .ovpn invalide.'
 [[ $smtp_host =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}$ ]] || die 'Serveur SMTP invalide.'
 [[ $smtp_starttls == on || $smtp_starttls == off ]] || die 'STARTTLS attendu : on ou off.'
 [[ $smtp_sender =~ ^[a-zA-Z0-9._+%-]+@[a-zA-Z0-9.-]+$ ]] || die 'Adresse expéditrice invalide.'
@@ -69,7 +71,7 @@ if [[ -f $openvpn_repo_key ]]; then
     chmod 0755 -- "$apt_keyring_dir"
     chmod 0644 -- "$openvpn_repo_key"
 fi
-apt-get update
+apt-get -o APT::Update::Error-Mode=any update
 apt-get install -y --no-install-recommends ca-certificates curl iproute2 msmtp openssl python3 tzdata
 python3 - "$bind_ip" <<'PY'
 from ipaddress import IPv4Address
@@ -89,6 +91,11 @@ if [[ ! -e $config/duree-certificats ]]; then
     printf '%s\n' "$certificate_days" > "$config/duree-certificats"
 elif [[ $(cat "$config/duree-certificats") != "$certificate_days" ]]; then
     die 'La durée saisie diffère de celle enregistrée lors de la première installation.'
+fi
+if [[ ! -e $config/prefixe-profils ]]; then
+    printf '%s\n' "$profile_prefix" > "$config/prefixe-profils"
+elif [[ $(cat "$config/prefixe-profils") != "$profile_prefix" ]]; then
+    die 'Le préfixe saisi diffère de celui enregistré lors de la première installation.'
 fi
 if [[ ! -e $config/utilisateurs-vpn.csv ]]; then
     install -m 0600 -- "$list" "$config/utilisateurs-vpn.csv"

@@ -11,7 +11,7 @@ Le lot propose le port UDP 1194 et utilise le réseau VPN `10.8.0.0/24`. Le serv
    ./openvpn-test-48.sh install
    ```
 
-   Renseigner le nom DNS public ou l’adresse de connexion des clients, l’IPv4 locale, le port, le protocole et la durée des certificats en jours entiers. Le script propose **2 jours**. Il enregistre la durée dans `/etc/openvpn-profils/duree-certificats`. Entrée pour démarrer avec un CSV vierge. Le relais SMTP Orange est proposé par défaut. Le mot de passe dédié est saisi à l’aveugle et stocké dans un fichier réservé à `root`.
+   Renseigner le nom DNS public ou l’adresse de connexion des clients, l’IPv4 locale, le port, le protocole, la durée des certificats en jours entiers et le préfixe des profils. Le script propose **2 jours** et **`serveur`**. Il enregistre ces paramètres dans `/etc/openvpn-profils/duree-certificats` et `/etc/openvpn-profils/prefixe-profils`. Entrée pour démarrer avec un CSV vierge. Le relais SMTP Orange est proposé par défaut. Le mot de passe dédié est saisi à l’aveugle et stocké dans un fichier réservé à `root`.
 
 3. Pour exécuter le premier contrôle dès maintenant, utiliser le menu de gestion ou les commandes suivantes. Elles peuvent envoyer des courriels aux adresses déjà présentes dans le CSV.
 
@@ -30,7 +30,7 @@ Le timer vérifie les ajouts et les retraits du CSV **à chaque heure pleine, he
 
 Le menu affiche les clients, leur dernière connexion observée et l’expiration de leur dernier certificat. Les ajouts et les retraits modifient `/etc/openvpn-profils/utilisateurs-vpn.csv`. Choisir **Synchroniser maintenant** pour les traiter tout de suite, ou attendre l’heure pleine. Le nom en minuscules sert d’identifiant et doit être unique. Une même adresse e-mail peut correspondre à plusieurs utilisateurs.
 
-Sur une VM de test déjà installée, `manage` met à jour le script de synchronisation en conservant la liste et les certificats. Au premier lancement, il demande la durée des futurs certificats si elle n’est pas enregistrée. L’activation facultative de l’historique redémarre OpenVPN et coupe les sessions en cours. Les connexions terminées avant cette activation ne sont pas récupérées.
+Sur une VM de test déjà installée, `manage` met à jour le script de synchronisation en conservant la liste et les certificats. Au premier lancement, il demande la durée des futurs certificats et le préfixe si ces paramètres ne sont pas enregistrés. L’activation facultative de l’historique redémarre OpenVPN et coupe les sessions en cours. Les connexions terminées avant cette activation ne sont pas récupérées.
 
 | Modification | Effet au prochain passage |
 |---|---|
@@ -40,7 +40,7 @@ Sur une VM de test déjà installée, `manage` met à jour le script de synchron
 | Fichier absent, vide ou invalide | Suspendre la synchronisation et journaliser l’erreur. |
 | Fichier contenant uniquement `nom;email` | Liste valide de zéro utilisateur. Les accès gérés sont révoqués. |
 
-Les pièces jointes `nomAAAAMMJJ.ovpn` sont envoyées directement avec leur clé privée, comme pour le premier essai. La date du nom est calculée en UTC+4. Le script de synchronisation possède son propre registre dans `/var/lib/openvpn-profils/registre.json`. Conserver ce registre avec la PKI dans les sauvegardes de la VM.
+Les pièces jointes suivent le format `Préfixe-NomClientAAAAMM.ovpn`, par exemple `serveur-Patrice202611.ovpn`. Le mois est calculé en UTC+4. Pour un même utilisateur, les envois successifs d’un même mois portent le même nom. Les profils contiennent leur clé privée. Le script possède son propre registre dans `/var/lib/openvpn-profils/registre.json`. Conserver ce registre avec la PKI dans les sauvegardes de la VM.
 
 ### Vérifier la liste avant une synchronisation
 

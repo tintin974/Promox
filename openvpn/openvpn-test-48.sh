@@ -33,6 +33,14 @@ prompt_days() {
     fi
 }
 
+prompt_prefix() {
+    prompt VPN_PROFILE_PREFIX 'Préfixe des fichiers .ovpn' serveur
+    if [[ ! $VPN_PROFILE_PREFIX =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,31}$ ]]; then
+        printf 'Préfixe invalide. Utiliser 1 à 32 caractères : lettres, chiffres, _ ou -.\n' >&2
+        return 1
+    fi
+}
+
 enable_history() {
     local account group security backup
     account=$(awk '$1 == "user" {print $2; exit}' "$server")
@@ -79,6 +87,7 @@ case $1 in
         prompt VPN_PORT 'Port VPN' 1194
         prompt VPN_PROTOCOL 'Protocole VPN (udp ou tcp)' udp
         prompt_days
+        prompt_prefix
         if [[ ! -e $config/msmtprc ]]; then
             prompt VPN_SMTP_HOST 'Serveur SMTP' smtp.orange.fr
             prompt VPN_SMTP_PORT 'Port SMTP' 465
@@ -92,7 +101,7 @@ case $1 in
             trap 'rm -f -- "$list"' EXIT
             printf 'nom;email\n' > "$list"
         fi
-        export VPN_PORT VPN_PROTOCOL VPN_CERT_DAYS
+        export VPN_PORT VPN_PROTOCOL VPN_CERT_DAYS VPN_PROFILE_PREFIX
         bash "$base/installer-openvpn.sh" "$endpoint" "$bind" "$list"
         enable_history
         ;;
@@ -104,6 +113,10 @@ case $1 in
         if [[ ! -e $config/duree-certificats ]]; then
             prompt_days
             printf '%s\n' "$VPN_CERT_DAYS" > "$config/duree-certificats"
+        fi
+        if [[ ! -e $config/prefixe-profils ]]; then
+            prompt_prefix
+            printf '%s\n' "$VPN_PROFILE_PREFIX" > "$config/prefixe-profils"
         fi
         if ! cmp -s -- "$base/synchroniser-profils.py" "$worker"; then
             stage=$(mktemp /usr/local/sbin/.synchroniser-profils-openvpn.XXXXXX)

@@ -37,6 +37,7 @@ FILE_TIMEZONE = 'Indian/Reunion'
 CAMPAIGN_START = date(2026, 11, 26)
 CONNECTION_HISTORY = Path('/var/lib/openvpn-profils-connexions')
 USER = re.compile(r'[a-z][a-z0-9_-]{0,23}\Z')
+PREFIX = re.compile(r'[a-zA-Z0-9][a-zA-Z0-9_-]{0,31}\Z')
 CN_SUFFIX = re.compile(r'[0-9a-f]{16}\Z')
 MANAGED_CN = re.compile(r'gestion-([a-z][a-z0-9_-]{0,23})-[0-9a-f]{16}\Z')
 
@@ -244,7 +245,10 @@ def revoke(cn, certificate):
 
 def send_profile(user, email, cn, expires, start, profile):
     local_start = start.astimezone(ZoneInfo(FILE_TIMEZONE))
-    attachment = f'{user}{local_start:%Y%m%d}.ovpn'
+    prefix = read_private(CONFIG / 'prefixe-profils').decode('ascii').strip()
+    if not PREFIX.fullmatch(prefix):
+        raise ValueError('Préfixe de fichiers .ovpn invalide.')
+    attachment = f'{prefix}-{user.capitalize()}{local_start:%Y%m}.ovpn'
     message = EmailMessage(policy=policy.SMTP)
     smtp = read_private(CONFIG / 'msmtprc').decode('utf-8')
     sender = next((line.split(None, 1)[1].strip() for line in smtp.splitlines()
