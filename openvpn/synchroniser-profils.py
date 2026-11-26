@@ -15,7 +15,7 @@ import subprocess
 import sys
 import tempfile
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from email import policy
 from email.headerregistry import Address
 from email.message import EmailMessage
@@ -34,7 +34,6 @@ INSTALLER = Path('/usr/local/sbin/openvpn-install-ca30.sh')
 MANAGEMENT = '/run/openvpn-server/server.sock'
 UNIT = 'openvpn-server@server.service'
 FILE_TIMEZONE = 'Indian/Reunion'
-CAMPAIGN_START = date(2026, 11, 26)
 CONNECTION_HISTORY = Path('/var/lib/openvpn-profils-connexions')
 USER = re.compile(r'[a-z][a-z0-9_-]{0,23}\Z')
 PREFIX = re.compile(r'[a-zA-Z0-9][a-zA-Z0-9_-]{0,31}\Z')
@@ -46,9 +45,9 @@ def now():
     return datetime.now(timezone.utc)
 
 
-def campaign(instant):
-    local_date = instant.astimezone(ZoneInfo(FILE_TIMEZONE)).date()
-    return (local_date - CAMPAIGN_START).days // 2
+def campaign_interval_hours(days):
+    transition = min(30 * 24, (days * 30 * 24 + 364) // 365)
+    return days * 24 - transition
 
 
 def run(*args, data=None, cwd=None, timeout=90, extra_env=None):
@@ -128,7 +127,9 @@ def atomic_write(path, data, mode=0o600):
 
 def read_state(path):
     state = json.loads(read_private(path))
-    if not isinstance(state, dict) or state.keys() != {'users'} or not isinstance(state['users'], dict):
+    if (not isinstance(state, dict) or set(state) - {'campaign_hour'} != {'users'}
+            or not isinstance(state['users'], dict)
+            or ('campaign_hour' in state and (type(state['campaign_hour']) is not int or state['campaign_hour'] < 0))):
         raise ValueError('Registre local invalide.')
     for user, record in state['users'].items():
         if (not USER.fullmatch(user) or set(record) != {'retiring', 'profiles'}
@@ -282,6 +283,16 @@ class Synchronizer:
     def save(self):
         atomic_write(self.path, json.dumps(self.state, indent=2).encode('utf-8') + b'\n')
 
+    def current_campaign(self):
+        hour = int(now().timestamp()) // 3600
+        previous = self.state.get('campaign_hour')
+        interval = campaign_interval_hours(self.days)
+        if previous is None or hour >= previous + interval:
+            self.state['campaign_hour'] = hour
+            self.save()
+            print(f'Campagne commune lancée. Intervalle : {interval} h.', flush=True)
+        return self.state['campaign_hour']
+
     def close_profile(self, record, profile):
         cn = profile['cn']
         certificate = read_index().get(cn)
@@ -311,26 +322,21 @@ class Synchronizer:
         del self.state['users'][user]
         self.save()
 
-    def provision(self, user):
+    def provision(self, user, current_campaign):
         record = self.state['users'].setdefault(user, {'retiring': False, 'profiles': []})
         if record['retiring']:
             return
-        current_campaign = campaign(now())
         certificates = read_index()
         for profile in list(record['profiles']):
             certificate = certificates.get(profile['cn'])
             if certificate is not None and not certificate.is_valid():
                 self.close_profile(record, profile)
-            elif 'campaign' not in profile:
-                issued = certificate.expires - timedelta(days=profile.get('days', 2)) if certificate else now()
-                profile['campaign'] = campaign(issued)
-                self.save()
         pending = next((item for item in record['profiles'] if item['status'] == 'pending'), None)
-        if pending is not None and pending['campaign'] < current_campaign:
+        if pending is not None and pending.get('campaign') != current_campaign:
             self.close_profile(record, pending)
             pending = None
         if pending is None:
-            if any(item['campaign'] == current_campaign and item['cn'] in certificates
+            if any(item.get('campaign') == current_campaign and item['cn'] in certificates
                    and certificates[item['cn']].is_valid()
                    for item in record['profiles']):
                 return
@@ -375,11 +381,13 @@ class Synchronizer:
                     self.retirement(user, record)
                 except (OSError, KeyError, ValueError, subprocess.SubprocessError) as error:
                     errors.append(f'{user} : révocation en attente : {error}')
-        for user in self.users:
-            try:
-                self.provision(user)
-            except (OSError, KeyError, ValueError, subprocess.SubprocessError) as error:
-                errors.append(f'{user} : création ou envoi en attente : {error}')
+        if self.users:
+            current_campaign = self.current_campaign()
+            for user in self.users:
+                try:
+                    self.provision(user, current_campaign)
+                except (OSError, KeyError, ValueError, subprocess.SubprocessError) as error:
+                    errors.append(f'{user} : création ou envoi en attente : {error}')
         for error in errors:
             print(error, file=sys.stderr)
         return int(bool(errors))

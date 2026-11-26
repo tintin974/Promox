@@ -8,7 +8,7 @@ Le lot propose le port UDP 1194 et utilise le réseau VPN `10.8.0.0/24`. Le serv
 2. Extraire le lot dans un même répertoire. Lancer l’installateur interactif depuis ce répertoire.
 
    ```bash
-   ./openvpn-test-48.sh install
+   ./openvpn-profils.sh install
    ```
 
    Renseigner le nom DNS public ou l’adresse de connexion des clients, l’IPv4 locale, le port, le protocole, la durée des certificats en jours entiers et le préfixe des profils. Le script propose **2 jours** et **`serveur`**. Il enregistre ces paramètres dans `/etc/openvpn-profils/duree-certificats` et `/etc/openvpn-profils/prefixe-profils`. Entrée pour démarrer avec un CSV vierge. Le relais SMTP Orange est proposé par défaut. Le mot de passe dédié est saisi à l’aveugle et stocké dans un fichier réservé à `root`.
@@ -20,23 +20,23 @@ Le lot propose le port UDP 1194 et utilise le réseau VPN `10.8.0.0/24`. Le serv
    sudo journalctl -u openvpn-profils.service -n 50 --no-pager
    ```
 
-Le timer vérifie les ajouts et les retraits du CSV **à chaque heure pleine, heure de La Réunion**. La campagne commune démarre à **00 h 00, heure de La Réunion**, tous les deux jours à partir du 26 novembre 2026. Elle concerne tous les utilisateurs présents, quelle que soit la validité restante de leur certificat. La durée choisie s’applique aux certificats nouvellement créés. Avec une durée inférieure à deux jours, le contrôle horaire doit aussi remplacer les certificats expirés entre deux campagnes. Après un arrêt, la dernière campagne est rattrapée.
+Le timer vérifie les ajouts, les retraits du CSV et les campagnes à chaque heure pleine, heure de La Réunion. La première campagne démarre au premier contrôle avec des utilisateurs. L’intervalle correspond à la durée de validité moins la fenêtre de transition, calculée à 30/365 de la durée, arrondie à l’heure supérieure et plafonnée à 30 jours. Exemples : 44 h pour 2 jours de validité, 132 h pour 6 jours et 335 jours pour 365 jours. Une campagne due pendant un arrêt est lancée au premier contrôle après reprise, qui sert de point de départ au nouvel intervalle.
 
 ## Gérer la liste
 
 ```bash
-./openvpn-test-48.sh manage
+./openvpn-profils.sh manage
 ```
 
 Le menu affiche les clients, leur dernière connexion observée et l’expiration de leur dernier certificat. Les ajouts et les retraits modifient `/etc/openvpn-profils/utilisateurs-vpn.csv`. Choisir **Synchroniser maintenant** pour les traiter tout de suite, ou attendre l’heure pleine. Le nom en minuscules sert d’identifiant et doit être unique. Une même adresse e-mail peut correspondre à plusieurs utilisateurs.
 
-Sur une VM de test déjà installée, `manage` met à jour le script de synchronisation en conservant la liste et les certificats. Au premier lancement, il demande la durée des futurs certificats et le préfixe si ces paramètres ne sont pas enregistrés. L’activation facultative de l’historique redémarre OpenVPN et coupe les sessions en cours. Les connexions terminées avant cette activation ne sont pas récupérées.
+Sur une VM de test déjà installée, `manage` met à jour le script de synchronisation en conservant la liste et les certificats. Au premier lancement, il demande la durée des futurs certificats et le préfixe si ces paramètres ne sont pas enregistrés. L’activation facultative de l’historique redémarre OpenVPN et coupe les sessions en cours. Les connexions terminées avant cette activation ne sont pas récupérées. Le premier contrôle après la mise à jour lance une campagne et fixe le nouveau point de départ.
 
 | Modification | Effet au prochain passage |
 |---|---|
 | Ajouter une ligne | Créer et envoyer un profil pour l’utilisateur ajouté. |
 | Retirer une ligne | Annuler les envois en attente de cet utilisateur, révoquer tous ses certificats gérés encore valides et fermer leurs sessions actives. |
-| Renouvellement | À chaque nouveau minuit de campagne, créer et envoyer un profil pour chaque utilisateur. L’ancien reste utilisable jusqu’à son échéance, puis sa session est fermée au prochain passage. |
+| Renouvellement | À chaque campagne, créer et envoyer un profil pour chaque utilisateur présent, même si son certificat est récent. L’ancien reste utilisable jusqu’à son échéance, puis sa session est fermée au prochain passage. |
 | Fichier absent, vide ou invalide | Suspendre la synchronisation et journaliser l’erreur. |
 | Fichier contenant uniquement `nom;email` | Liste valide de zéro utilisateur. Les accès gérés sont révoqués. |
 
