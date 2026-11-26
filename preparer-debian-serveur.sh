@@ -5,7 +5,8 @@ umask 077
 
 usage() {
     cat <<'USAGE'
-Usage : bash preparer-debian-serveur.sh --hostname NOM --ip IPv4 --mask MASQUE
+Usage interactif : sudo ./preparer-debian-serveur.sh
+Usage avec options : sudo ./preparer-debian-serveur.sh --hostname NOM --ip IPv4 --mask MASQUE
         --gateway IPv4 [--interface ens18] [--admin admin] [--dns IPv4]
 
 Le masque accepte 255.255.254.0 ou /23. Le DNS est optionnel.
@@ -16,6 +17,48 @@ USAGE
 die() {
     printf 'Erreur : %s\n' "$*" >&2
     exit 1
+}
+
+prompt_value() {
+    local destination=$1 question=$2 fallback=${3-} answer
+    if [[ -n $fallback ]]; then question="$question [$fallback]"; fi
+    while :; do
+        IFS= read -r -p "$question : " answer || die 'Saisie interrompue.'
+        answer=${answer:-$fallback}
+        if [[ -n $answer ]]; then
+            printf -v "$destination" '%s' "$answer"
+            return
+        fi
+        printf 'Ce champ est obligatoire.\n' >&2
+    done
+}
+
+prompt_settings() {
+    local current_iface='' current_gateway='' current_prefix='' current_admin=${SUDO_USER:-admin}
+    [[ -t 0 ]] || die 'Lancer le mode interactif dans une console ou utiliser --help pour les options.'
+    if command -v ip >/dev/null; then
+        read -r current_iface current_gateway < <(ip -4 route show default | awk '
+            $1 == "default" {
+                for (i=2; i<NF; i++) {
+                    if ($i=="dev") dev=$(i+1)
+                    if ($i=="via") via=$(i+1)
+                }
+                print dev, via; exit
+            }') || true
+    fi
+    [[ $current_admin != root ]] || current_admin=admin
+    prompt_value machine 'Nom du nouveau serveur (ex. vpn)'
+    prompt_value interface 'Interface réseau' "${current_iface:-ens18}"
+    prompt_value address 'IPv4 fixe réservée au clone'
+    if command -v ip >/dev/null; then
+        current_prefix=$(ip -o -4 addr show dev "$interface" scope global 2>/dev/null |
+            awk '{split($4, cidr, "/"); if (cidr[2] >= 1 && cidr[2] <= 30) print "/" cidr[2]; exit}') || current_prefix=''
+    fi
+    prompt_value mask 'Masque ou préfixe IPv4' "${current_prefix:-/23}"
+    prompt_value gateway 'Passerelle IPv4' "$current_gateway"
+    prompt_value dns 'DNS IPv4 (saisir - pour conserver le DNS actuel)' "$gateway"
+    if [[ $dns == - ]]; then dns=''; fi
+    prompt_value admin 'Compte à ajouter au groupe sudo' "$current_admin"
 }
 
 ipv4_number() {
@@ -32,6 +75,8 @@ ipv4_number() {
 }
 
 machine='' interface=ens18 address='' mask='' gateway='' admin=admin dns=''
+interactive=0
+if (( $# == 0 )); then interactive=1; fi
 while (( $# )); do
     case $1 in
         --help|-h) usage; exit 0 ;;
@@ -54,6 +99,7 @@ done
 (( EUID == 0 )) || die 'Lancer le script en root depuis la console Proxmox.'
 source /etc/os-release
 [[ ${ID:-} == debian && ${VERSION_ID:-} == 13 ]] || die 'Debian 13 est requis.'
+if (( interactive )); then prompt_settings; fi
 [[ $machine =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || die 'Nom de machine court invalide.'
 [[ $admin =~ ^[a-z_][a-z0-9_-]{0,30}$ && $admin != root ]] || die 'Nom de compte admin invalide.'
 local_uid=$(awk -F: -v user="$admin" '$1 == user { print $3; exit }' /etc/passwd)
