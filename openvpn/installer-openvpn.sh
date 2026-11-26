@@ -32,6 +32,8 @@ state=/var/lib/openvpn-profils
 server=/etc/openvpn/server/server.conf
 pki=/etc/openvpn/server/easy-rsa/pki
 installer=/usr/local/sbin/openvpn-install-ca30.sh
+apt_keyring_dir=/etc/apt/keyrings
+openvpn_repo_key=$apt_keyring_dir/openvpn-repo-public.asc
 marker=$config/installation-test-48h
 revision=ad22fd9eb0c8569a885f836ef6e37576d8702e9f
 original_sha=f10e139ee7f7a52fc022208c1c9ac110093605bddbe7e3fa19897d1af0c77c51
@@ -48,6 +50,12 @@ if [[ -e $pki && ! -f $server ]]; then
     die 'Une installation précédente a laissé une PKI sans configuration serveur. Examiner cet état avant de reprendre.'
 fi
 
+# En cas de reprise, APT doit pouvoir lire la clé publique dès le premier update.
+[[ ! -L $openvpn_repo_key ]] || die 'La clé du dépôt OpenVPN doit être un fichier ordinaire.'
+if [[ -f $openvpn_repo_key ]]; then
+    chmod 0755 -- "$apt_keyring_dir"
+    chmod 0644 -- "$openvpn_repo_key"
+fi
 apt-get update
 apt-get install -y --no-install-recommends ca-certificates curl iproute2 msmtp openssl python3 tzdata
 python3 - "$bind_ip" <<'PY'
@@ -124,6 +132,12 @@ fi
 printf '%s  %s\n' "$patched_sha" "$installer" | sha256sum -c -
 
 if [[ ! -f $server ]]; then
+    # curl écrit dans ce fichier existant pendant l'installation Angristan.
+    # Préserver l'umask strict pour les fichiers qui contiennent des secrets.
+    install -d -m 0755 -- "$apt_keyring_dir"
+    if [[ ! -e $openvpn_repo_key ]]; then
+        install -m 0644 -- /dev/null "$openvpn_repo_key"
+    fi
     "$installer" install --ip "$bind_ip" --endpoint "$endpoint" --endpoint-type 4 \
         --protocol udp --port 1194 --subnet-ipv4 10.8.0.0 \
         --no-client-ipv6 --no-route-internet --no-client-to-client --auth-mode pki --no-client
