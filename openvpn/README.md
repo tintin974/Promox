@@ -1,42 +1,46 @@
-# OpenVPN sur une VM Debian 13 vierge
+# OpenVPN sur Debian 13
 
-Le lot installe OpenVPN en UDP 1194, avec un réseau VPN `10.8.0.0/24`. Le serveur crée sa CA pour 10 958 jours. Les clients utilisent le tunnel en IPv4. La configuration démarre avec les échanges entre clients VPN et le routage Internet et LAN désactivés.
+Le lot propose le port UDP 1194 et utilise le réseau VPN `10.8.0.0/24`. Le serveur crée sa CA pour 10 958 jours. Les clients utilisent le tunnel en IPv4. La configuration démarre avec les échanges entre clients VPN et le routage Internet et LAN désactivés.
 
 ## Installation depuis la console de la VM
 
 1. Préparer une IPv4 fixe sur la VM. L’adresse d’écoute utilisée dans la commande doit déjà être active.
-2. Copier les fichiers du lot dans un même répertoire. Préparer `utilisateurs-vpn.csv` à partir du fichier d’exemple. Vérifier les adresses, car le script envoie les profils aux destinataires indiqués.
-3. Lancer la commande suivante en adaptant le nom DNS accessible par les clients et l’adresse d’écoute.
+2. Extraire `openvpn-debian13-profils.zip` dans un même répertoire, ou utiliser les fichiers déjà présents dans `openvpn/` après un clone du dépôt. Lancer l’installateur interactif depuis ce répertoire.
 
    ```bash
-   bash -n installer-openvpn.sh && sudo bash installer-openvpn.sh vpn.exemple.fr 192.168.1.150 utilisateurs-vpn.csv
+   ./openvpn-profils.sh install
    ```
 
-   Pour un essai local, il est possible de renseigner `192.168.1.150` à la place de `vpn.exemple.fr`. À l’invite du script, saisir le mot de passe dédié Orange du compte d’expédition `admin.runpsi@orange.fr`. La saisie est masquée et le secret est stocké dans un fichier local réservé à `root`. Les certificats et la tâche planifiée résident sur cette VM.
+   Renseigner le nom DNS public ou l’adresse de connexion des clients, l’IPv4 locale, le port, le protocole, la durée des certificats de 1 à 3 650 jours entiers et le préfixe des profils. Le script propose **2 jours** et **`serveur`**. Il enregistre ces paramètres dans `/etc/openvpn-profils/duree-certificats` et `/etc/openvpn-profils/prefixe-profils`. Entrée pour démarrer avec un CSV vierge. Le relais SMTP Orange est proposé par défaut. Le mot de passe dédié est saisi à l’aveugle et stocké dans un fichier réservé à `root`.
 
-4. Pour exécuter une première synchronisation immédiatement, lancer la commande suivante. Elle peut envoyer des courriels aux adresses déjà présentes dans le CSV.
+3. Pour exécuter le premier contrôle dès maintenant, utiliser le menu de gestion ou les commandes suivantes. Elles peuvent envoyer des courriels aux adresses déjà présentes dans le CSV.
 
    ```bash
    sudo systemctl start openvpn-profils.service
    sudo journalctl -u openvpn-profils.service -n 50 --no-pager
    ```
 
-Le timer lance la synchronisation chaque heure et reprend après un arrêt de la VM. La campagne annuelle commence le **1er décembre (UTC+4)**, au premier passage après minuit. En cas d’arrêt, le prochain passage traite la dernière campagne échue. Les erreurs de création, de révocation ou de remise SMTP sont journalisées et les opérations en attente sont retentées. La remise dans la boîte du destinataire dépend aussi du relais et de la disponibilité de la messagerie.
+Le timer vérifie les ajouts, les retraits du CSV et les campagnes à chaque heure pleine, heure de La Réunion. La première campagne démarre au premier contrôle avec des utilisateurs. L’intervalle correspond à la durée de validité moins la fenêtre de transition, calculée à 30/365 de la durée, arrondie à l’heure supérieure et plafonnée à 30 jours. Exemples : 44 h pour 2 jours de validité, 132 h pour 6 jours et 335 jours pour 365 jours. Une campagne due pendant un arrêt est lancée au premier contrôle après reprise, qui sert de point de départ au nouvel intervalle.
 
 ## Gérer la liste
 
-Modifier la liste sur la VM avec `sudoedit /etc/openvpn-profils/utilisateurs-vpn.csv`. Le nom en minuscules sert d’identifiant et doit être unique. Une même adresse e-mail peut correspondre à plusieurs utilisateurs. La liste accepte les fichiers UTF-8 avec ou sans BOM et les fins de ligne Windows.
+```bash
+./openvpn-profils.sh manage
+```
+
+Le menu affiche les clients, leur dernière connexion observée et l’expiration de leur dernier certificat. Les ajouts et les retraits modifient `/etc/openvpn-profils/utilisateurs-vpn.csv`. Choisir **Synchroniser maintenant** pour les traiter tout de suite, ou attendre l’heure pleine. Le nom en minuscules sert d’identifiant et doit être unique. Une même adresse e-mail peut correspondre à plusieurs utilisateurs.
+
+Sur une VM déjà équipée de cette version interactive, `manage` met à jour le script de synchronisation en conservant la liste et les certificats. Au premier lancement, il demande la durée des futurs certificats et le préfixe si ces paramètres ne sont pas enregistrés. L’activation facultative de l’historique redémarre OpenVPN et coupe les sessions en cours. Les connexions terminées avant cette activation ne sont pas récupérées. Lors d’une migration depuis l’ancienne version de test, le premier contrôle qui initialise la campagne fixe le nouveau point de départ.
 
 | Modification | Effet au prochain passage |
 |---|---|
-| Ajouter une ligne | Créer et envoyer un profil pour l’utilisateur ajouté. Un profil créé pendant la campagne annuelle compte pour cette campagne. |
+| Ajouter une ligne | Créer et envoyer un profil pour l’utilisateur ajouté. |
 | Retirer une ligne | Annuler les envois en attente de cet utilisateur, révoquer tous ses certificats gérés encore valides et fermer leurs sessions actives. |
-| Campagne du 1er décembre | Créer et envoyer un profil à chaque utilisateur de la liste, y compris si le précédent certificat est récent. Une relance du timer ne crée pas de doublon pour une campagne déjà traitée. |
-| Fin de la migration | Après acceptation du nouveau profil par Orange, laisser l’ancien utilisable jusqu’à 30 jours, dans la limite de son échéance. Au premier passage après ce délai, révoquer l’ancien certificat s’il est toujours valide et fermer sa session. |
+| Renouvellement | À chaque campagne, créer et envoyer un profil pour chaque utilisateur présent, même si son certificat est récent. L’ancien reste utilisable jusqu’à son échéance, puis sa session est fermée au prochain passage. |
 | Fichier absent, vide ou invalide | Suspendre la synchronisation et journaliser l’erreur. |
 | Fichier contenant uniquement `nom;email` | Liste valide de zéro utilisateur. Les accès gérés sont révoqués. |
 
-Chaque nouveau certificat est valable un an calendaire plus 30 jours, soit 395 ou 396 jours selon l’année. Les pièces jointes `nomAAAAMMJJ.ovpn` sont envoyées directement avec leur clé privée, comme pour le premier essai. La date du nom est calculée en UTC+4. Le script de synchronisation possède son propre registre dans `/var/lib/openvpn-profils/registre.json`. Conserver ce registre avec la PKI dans les sauvegardes de la VM.
+Les pièces jointes suivent le format `Préfixe-NomClientAAAAMM.ovpn`, par exemple `serveur-Patrice202611.ovpn`. Le mois est calculé en UTC+4. Pour un même utilisateur, les envois successifs d’un même mois portent le même nom. Les profils contiennent leur clé privée. Le script possède son propre registre dans `/var/lib/openvpn-profils/registre.json`. Conserver ce registre avec la PKI dans les sauvegardes de la VM.
 
 ### Vérifier la liste avant une synchronisation
 
