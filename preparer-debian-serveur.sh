@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
-# Socle commun pour un clone Debian 13 sous Proxmox utilisant ifupdown.
+# Étape 2 : paramétrage du serveur Debian 13 sous Proxmox.
 set -euo pipefail
 umask 077
 
 usage() {
     cat <<'USAGE'
-Usage : bash preparer-debian-serveur.sh --hostname NOM --ip IPv4 --mask MASQUE
+Usage : sudo bash preparer-debian-serveur.sh [--interactive]
+        sudo bash preparer-debian-serveur.sh --hostname NOM --ip IPv4 --mask MASQUE
         --gateway IPv4 [--interface ens18] [--admin admin] [--dns IPv4]
 
+Exécuter d'abord preparer-debian-depots.sh pour installer les paquets.
 Le masque accepte 255.255.254.0 ou /23. Le DNS est optionnel.
 Exécuter en root. La configuration réseau prend effet au prochain démarrage.
 USAGE
@@ -31,7 +33,22 @@ ipv4_number() {
     printf '%s\n' "$total"
 }
 
+ask_value() {
+    local variable=$1 prompt=$2 default=$3 answer
+    if [[ -n $default ]]; then prompt="$prompt [$default]"; fi
+    IFS= read -r -p "$prompt : " answer || die 'Saisie interrompue.'
+    printf -v "$variable" '%s' "${answer:-$default}"
+}
+
 machine='' interface=ens18 address='' mask='' gateway='' admin=admin dns=''
+interactive=0
+if (( $# == 0 )); then
+    interactive=1
+elif [[ $1 == --interactive ]]; then
+    (( $# == 1 )) || die "L'option --interactive s'utilise seule."
+    interactive=1
+    shift
+fi
 while (( $# )); do
     case $1 in
         --help|-h) usage; exit 0 ;;
@@ -54,6 +71,34 @@ done
 (( EUID == 0 )) || die 'Lancer le script en root depuis la console Proxmox.'
 source /etc/os-release
 [[ ${ID:-} == debian && ${VERSION_ID:-} == 13 ]] || die 'Debian 13 est requis.'
+command -v ifquery >/dev/null || die "ifupdown absent. Exécuter d'abord preparer-debian-depots.sh."
+
+if (( interactive )); then
+    [[ -t 0 ]] || die "Ouvrir une console interactive ou fournir les options de paramétrage."
+    current_name=$(hostname -s)
+    default_interface=$(ip -4 route show default | awk 'NR == 1 {
+        for (i = 1; i < NF; i++) if ($i == "dev") print $(i+1)
+    }')
+    default_admin=${SUDO_USER:-admin}
+    if [[ $default_admin == root ]]; then default_admin=admin; fi
+
+    ask_value machine 'Nom court du serveur' "${current_name,,}"
+    ask_value interface 'Interface réseau' "${default_interface:-ens18}"
+    [[ $interface =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,14}$ && $interface != lo && -d /sys/class/net/$interface ]] ||
+        die "Interface introuvable ou invalide : $interface."
+
+    current_cidr=$(ip -o -4 addr show dev "$interface" scope global | awk 'NR == 1 {print $4}')
+    default_mask=${current_cidr#*/}
+    default_gateway=$(ip -4 route show default dev "$interface" | awk '$2 == "via" && !found {
+        print $3
+        found=1
+    }')
+    ask_value address 'Adresse IPv4 statique à attribuer' ''
+    ask_value mask 'Masque ou préfixe IPv4' "$default_mask"
+    ask_value gateway 'Passerelle IPv4' "$default_gateway"
+    ask_value dns 'DNS IPv4 (Entrée pour conserver le DNS actuel)' ''
+    ask_value admin 'Compte administrateur' "$default_admin"
+fi
 [[ $machine =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || die 'Nom de machine court invalide.'
 [[ $admin =~ ^[a-z_][a-z0-9_-]{0,30}$ && $admin != root ]] || die 'Nom de compte admin invalide.'
 local_uid=$(awk -F: -v user="$admin" '$1 == user { print $3; exit }' /etc/passwd)
@@ -205,23 +250,6 @@ case \$- in
 esac
 PROFILE
 
-apt-get update
-apt-get install -y --no-install-recommends sudo adduser mc openssh-server curl ca-certificates iproute2 ifupdown
-
-for file in "${inputs[@]}"; do
-    input=$file
-    if [[ $file == "$network_file" ]]; then input=$work/network; fi
-    awk '$1 != "source" && $1 != "source-directory" { print }' "$input"
-    printf '\n'
-done > "$work/ifquery"
-ifquery -i "$work/ifquery" "$interface" >/dev/null || die 'Validation de la future configuration réseau échouée.'
-
-if [[ -z $local_uid ]]; then
-    adduser --comment 'Administration du serveur' "$admin"
-fi
-usermod -aG sudo "$admin"
-
-backup_dir=$(mktemp -d /var/backups/debian-serveur-base.XXXXXX)
 save_file() {
     local input=$1 target=$2 mode=$3
     [[ ! -L $target ]] || die "Fichier cible symbolique : $target."
@@ -237,6 +265,33 @@ save_file() {
     mv -fT -- "$stage" "$target"
     stage=''
 }
+
+for file in "${inputs[@]}"; do
+    input=$file
+    if [[ $file == "$network_file" ]]; then input=$work/network; fi
+    awk '$1 != "source" && $1 != "source-directory" { print }' "$input"
+    printf '\n'
+done > "$work/ifquery"
+ifquery -i "$work/ifquery" "$interface" >/dev/null || die 'Validation de la future configuration réseau échouée.'
+
+if (( interactive )); then
+    printf '\nNom : %s | Interface : %s | IPv4 : %s/%s | Passerelle : %s\n' \
+        "$machine" "$interface" "$address" "$prefix" "$gateway"
+    printf 'DNS : %s | Compte sudo : %s\n' "${dns:-conservé}" "$admin"
+    IFS= read -r -p 'Enregistrer ces paramètres ? [o/N] ' confirmation ||
+        die 'Saisie interrompue.'
+    case "${confirmation,,}" in
+        o|oui|y|yes) ;;
+        *) printf '%s\n' 'Paramétrage annulé.'; exit 0 ;;
+    esac
+fi
+
+backup_dir=$(mktemp -d /var/backups/debian-serveur-base.XXXXXX)
+if [[ -z $local_uid ]]; then
+    adduser --comment 'Administration du serveur' "$admin"
+fi
+usermod -aG sudo "$admin"
+
 
 save_file "$work/hostname" /etc/hostname 0644
 save_file "$work/hosts" /etc/hosts 0644
