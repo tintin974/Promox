@@ -38,7 +38,7 @@ unzip -n "$HOME/Promox-main.zip" -d "$HOME/scripts"
 cd "$HOME/scripts/Promox-main"
 ```
 
-Pour mettre à jour une copie téléchargée en ZIP, extrais la nouvelle archive dans un nouveau dossier. L’option `-n` préserve les fichiers déjà présents.
+Après l’extraction, le script `preparer-debian-depots.sh` installe aussi Git. Pour mettre à jour une copie téléchargée en ZIP, extrais la nouvelle archive dans un nouveau dossier. L’option `-n` préserve les fichiers déjà présents.
 
 ## 2. Préparer Debian et installer le service
 

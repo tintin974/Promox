@@ -152,7 +152,7 @@ fi
 
 candidate=$(LC_ALL=C apt-cache policy webmin | awk '$1 == "Candidate:" {print $2; exit}')
 [[ -n $candidate && $candidate != '(none)' ]] || die 'Aucun paquet Webmin disponible via APT.'
-apt-get install -y --no-install-recommends sudo adduser mc openssh-server iproute2 ifupdown
+apt-get install -y --no-install-recommends sudo adduser git mc openssh-server iproute2 ifupdown
 apt-get install -y --install-recommends webmin
 printf 'Dépôts et paquets prêts.\n'
 printf 'Sauvegardes des fichiers APT modifiés : %s\n' "$backup_dir"

@@ -8,7 +8,7 @@
 sudo bash ./preparer-debian-depots.sh
 ```
 
-Le script désactive les sources DVD, complète les dépôts Debian 13 si nécessaire et installe notamment `sudo`, `mc`, OpenSSH, `iproute2`, `ifupdown` et Webmin. Les fichiers APT modifiés sont sauvegardés. Il affiche le chemin de cette sauvegarde à la fin.
+Le script désactive les sources DVD, complète les dépôts Debian 13 si nécessaire et installe notamment `sudo`, `git`, `mc`, OpenSSH, `iproute2`, `ifupdown` et Webmin. Les fichiers APT modifiés sont sauvegardés. Il affiche le chemin de cette sauvegarde à la fin.
 
 ## 2. Configurer la VM
 
