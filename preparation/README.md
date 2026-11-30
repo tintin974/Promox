@@ -1,0 +1,45 @@
+# Préparer une VM Debian 13
+
+[Récupérer les scripts](../README.md#1-récupérer-le-dépôt-avant-de-lancer-les-scripts) puis ouvrir le dossier du dépôt dans la console de la **VM Debian**.
+
+## 1. Préparer les dépôts et les paquets
+
+```bash
+sudo bash ./preparer-debian-depots.sh
+```
+
+Le script désactive les sources DVD, complète les dépôts Debian 13 si nécessaire et installe notamment `sudo`, `mc`, OpenSSH, `iproute2`, `ifupdown` et Webmin. Les fichiers APT modifiés sont sauvegardés. Il affiche le chemin de cette sauvegarde à la fin.
+
+## 2. Configurer la VM
+
+```bash
+sudo bash ./preparer-debian-serveur.sh --interactive
+```
+
+Renseigne le nom, l’interface (par défaut `ens18`), l’IPv4, le masque, la passerelle, le compte administrateur et, si nécessaire, le DNS. Sur le réseau du projet, le masque est `/23` (ou `255.255.254.0`) et la passerelle est `192.168.0.1`. Choisis une IP libre propre à la VM.
+
+Depuis la console Proxmox, redémarre la VM après le succès de la configuration. Reconnecte-toi puis vérifie l’adresse et l’accès à Internet.
+
+```bash
+sudo reboot
+```
+
+```bash
+infos-serveur
+ip -4 route
+getent hosts deb.debian.org
+```
+
+## Dépannage du téléchargement
+
+Si `git` est introuvable, reviens aux [commandes de démarrage](../README.md#1-récupérer-le-dépôt-avant-de-lancer-les-scripts).
+
+Si APT réclame le DVD avant que le dépôt soit téléchargé, repère les sources concernées.
+
+```bash
+grep -nRi 'cdrom:' /etc/apt/sources.list /etc/apt/sources.list.d/ 2>/dev/null
+```
+
+Dans un fichier `.list`, commente l’entrée `deb cdrom:`. Dans un fichier `.sources`, ajoute `Enabled: no` à la strophe dédiée au DVD. Conserve les sources réseau. Si aucune n’est présente, ajoute les sources réseau officielles, puis relance la mise à jour APT. [Configuration des sources pour Debian 13](https://www.debian.org/doc/manuals/debian-reference/ch02.fr.html#_debian_archive_basics)
+
+Si `getent hosts deb.debian.org github.com` ne retourne aucune adresse, vérifie l’IP, la route par défaut et le DNS depuis la console Proxmox.
