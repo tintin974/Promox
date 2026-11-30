@@ -8,7 +8,13 @@
 sudo bash ./preparer-debian-depots.sh
 ```
 
-Le script désactive les sources DVD, complète les dépôts Debian 13 si nécessaire et installe notamment `sudo`, `git`, `mc`, OpenSSH, `iproute2`, `ifupdown` et Webmin. Les fichiers APT modifiés sont sauvegardés. Il affiche le chemin de cette sauvegarde à la fin.
+Le script désactive les sources DVD, complète les dépôts Debian 13 si nécessaire et installe notamment `sudo`, `git`, `mc`, OpenSSH, `iproute2`, `ifupdown` et Webmin. Les fichiers modifiés sont sauvegardés. Il affiche le chemin de cette sauvegarde à la fin.
+
+Avant APT, le script vérifie que `deb.debian.org` se résout. Si aucun DNS n’est configuré dans `/etc/resolv.conf`, il essaie la passerelle IPv4 déjà en service et conserve ce DNS seulement si la résolution réussit. Lorsque `dhcpcd` gère le fichier, le réglage validé est aussi enregistré dans `/etc/resolv.conf.head`. Pour indiquer le DNS directement, par exemple sur le LAN du projet :
+
+```bash
+sudo bash ./preparer-debian-depots.sh --dns 192.168.0.1
+```
 
 ## 2. Configurer la VM
 
@@ -44,4 +50,4 @@ grep -nRi 'cdrom:' /etc/apt/sources.list /etc/apt/sources.list.d/ 2>/dev/null
 
 Dans un fichier `.list`, commente l’entrée `deb cdrom:`. Dans un fichier `.sources`, ajoute `Enabled: no` à la strophe dédiée au DVD. Conserve les sources réseau. Si aucune n’est présente, ajoute les sources réseau officielles, puis relance la mise à jour APT. [Configuration des sources pour Debian 13](https://www.debian.org/doc/manuals/debian-reference/ch02.fr.html#_debian_archive_basics)
 
-Si `getent hosts deb.debian.org github.com` ne retourne aucune adresse, vérifie l’IP, la route par défaut et le DNS depuis la console Proxmox.
+Si le DNS empêche le premier clonage, transfère le ZIP depuis Windows par SSH, puis lance le script des dépôts. Si la résolution échoue encore, vérifie l’IP, la route par défaut et le DNS depuis la console Proxmox.

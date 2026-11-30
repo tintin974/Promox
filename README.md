@@ -7,7 +7,7 @@
 Depuis la console Proxmox de la VM, connecte-toi avec le compte créé lors de l’installation de Debian. Ces commandes installent Git et téléchargent les scripts.
 
 ```bash
-sudo apt-get update && sudo apt-get install -y git ca-certificates && git --version
+sudo apt-get update --error-on=any && sudo apt-get install -y git ca-certificates && git --version
 ```
 
 Quand Git affiche sa version, récupère la branche `main`.
@@ -18,7 +18,7 @@ mkdir -p "$HOME/scripts" &&
     cd "$HOME/scripts/Promox"
 ```
 
-Si `sudo` est introuvable et que le compte root est activé, lance `su -`, puis `apt-get update && apt-get install -y sudo git ca-certificates` et `exit`. Si ton compte ne dispose toujours pas de sudo, exécute ensuite les scripts depuis la console root, sans le préfixe `sudo`. Effectue le clonage avec ton compte habituel.
+Si `sudo` est introuvable et que le compte root est activé, lance `su -`, puis `apt-get update --error-on=any && apt-get install -y sudo git ca-certificates` et `exit`. Si ton compte ne dispose toujours pas de sudo, exécute ensuite les scripts depuis la console root, sans le préfixe `sudo`. Effectue le clonage avec ton compte habituel.
 
 Si APT réclame le DVD ou échoue sur le DNS, consulte le [dépannage du téléchargement](preparation/README.md#dépannage-du-téléchargement). Si le dépôt est déjà cloné, utilise `git -C "$HOME/scripts/Promox" pull --ff-only` pour le mettre à jour.
 
