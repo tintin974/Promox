@@ -69,9 +69,11 @@ while (( $# )); do
 done
 
 (( EUID == 0 )) || die 'Lancer le script en root depuis la console Proxmox.'
+# Une session root ouverte avec su peut hériter du PATH d’un utilisateur standard.
+export PATH="/usr/sbin:/sbin:/usr/bin:/bin${PATH:+:$PATH}"
 source /etc/os-release
 [[ ${ID:-} == debian && ${VERSION_ID:-} == 13 ]] || die 'Debian 13 est requis.'
-command -v ifquery >/dev/null || die "ifupdown absent. Exécuter d'abord preparer-debian-depots.sh."
+command -v ifquery >/dev/null || die "ifquery introuvable. Vérifier le paquet ifupdown ou exécuter preparer-debian-depots.sh."
 
 if (( interactive )); then
     [[ -t 0 ]] || die "Ouvrir une console interactive ou fournir les options de paramétrage."
