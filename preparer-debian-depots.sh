@@ -212,7 +212,20 @@ fi
 
 candidate=$(LC_ALL=C apt-cache policy webmin | awk '$1 == "Candidate:" {print $2; exit}')
 [[ -n $candidate && $candidate != '(none)' ]] || die 'Aucun paquet Webmin disponible via APT.'
-apt-get install -y --no-install-recommends sudo adduser git mc openssh-server iproute2 ifupdown
+apt-get install -y --no-install-recommends sudo adduser git mc openssh-server iproute2 ifupdown \
+    fail2ban python3-systemd nftables
 apt-get install -y --install-recommends webmin
+
+systemctl enable --now fail2ban.service ||
+    die 'Impossible d’activer Fail2Ban. Consulter journalctl -u fail2ban.service.'
+for attempt in {1..5}; do
+    if sshd_status=$(fail2ban-client status sshd 2>/dev/null); then
+        printf '%s\n' "$sshd_status"
+        break
+    fi
+    (( attempt < 5 )) ||
+        die 'La règle sshd de Fail2Ban ne répond pas. Vérifier fail2ban-client status sshd et journalctl -u fail2ban.service.'
+    sleep 1
+done
 printf 'Dépôts et paquets prêts.\n'
 printf 'Sauvegardes des fichiers modifiés : %s\n' "$backup_dir"

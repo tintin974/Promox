@@ -8,13 +8,15 @@
 sudo bash ./preparer-debian-depots.sh
 ```
 
-Le script désactive les sources DVD, complète les dépôts Debian 13 si nécessaire et installe notamment `sudo`, `git`, `mc`, OpenSSH, `iproute2`, `ifupdown` et Webmin. Les fichiers modifiés sont sauvegardés. Il affiche le chemin de cette sauvegarde à la fin.
+Le script désactive les sources DVD, complète les dépôts Debian 13 si nécessaire et installe notamment `sudo`, `git`, `mc`, OpenSSH, `iproute2`, `ifupdown`, Fail2Ban et Webmin. Les fichiers modifiés sont sauvegardés. Il affiche le chemin de cette sauvegarde à la fin.
 
 Avant APT, le script vérifie que `deb.debian.org` se résout. Si aucun DNS n’est configuré dans `/etc/resolv.conf`, il essaie la passerelle IPv4 déjà en service et conserve ce DNS seulement si la résolution réussit. Lorsque `dhcpcd` gère le fichier, le réglage validé est aussi enregistré dans `/etc/resolv.conf.head`. Pour indiquer le DNS directement, par exemple sur le LAN du projet :
 
 ```bash
 sudo bash ./preparer-debian-depots.sh --dns 192.168.0.1
 ```
+
+Le script active Fail2Ban et vérifie la règle `sshd` fournie par Debian 13. La préparation commune couvre SSH. Les services comme Manta HFSQL nécessitent une règle adaptée à leurs journaux.
 
 ## 2. Configurer la VM
 
