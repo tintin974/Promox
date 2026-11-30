@@ -26,6 +26,8 @@ Renseigne le nom, l’interface (par défaut `ens18`), l’IPv4, le masque, la p
 
 Si tu saisis un DNS, par exemple `192.168.0.1` sur le réseau du projet, le script écrit `dns-nameservers` dans le bloc IPv4 statique. Il applique aussi le DNS immédiatement. Sur les VM où `dhcpcd` gère le DNS, le script renseigne `/etc/resolv.conf.head` pour que le même DNS soit repris lors de la régénération du fichier.
 
+Le script active aussi les couleurs de l’invite Debian et de `ls` pour les sessions Bash interactives sur un terminal compatible. Le réglage système s’applique aux comptes existants et futurs, y compris `root`. Les invites personnalisées sont conservées. Ouvre une nouvelle session pour voir le changement.
+
 Depuis la console Proxmox, redémarre la VM après le succès de la configuration. Reconnecte-toi puis vérifie l’adresse et l’accès à Internet.
 
 ```bash

@@ -270,6 +270,49 @@ case \$- in
 esac
 PROFILE
 
+bashrc=/etc/bash.bashrc
+[[ -f $bashrc && ! -L $bashrc ]] || die "Fichier Bash système non standard : $bashrc."
+color_start='# BEGIN preparer-debian-serveur.sh : couleurs Bash'
+color_end='# END preparer-debian-serveur.sh : couleurs Bash'
+awk -v start="$color_start" -v end="$color_end" '
+    $0 == start { if (managed) exit 1; managed=1; next }
+    $0 == end { if (!managed) exit 1; managed=0; next }
+    !managed { print }
+    END { if (managed) exit 1 }
+' "$bashrc" > "$work/bashrc" || die 'Bloc des couleurs Bash incomplet dans /etc/bash.bashrc.'
+printf '%s\n' "$color_start" >> "$work/bashrc"
+cat >> "$work/bashrc" <<'BASH_COLORS'
+if [[ $- == *i* && -t 2 && -z ${NO_COLOR:-} ]] &&
+   /usr/bin/tput setaf 1 >/dev/null 2>&1; then
+    if ! alias ls >/dev/null 2>&1; then
+        alias ls='ls --color=auto'
+    fi
+
+    if ! declare -F __promox_color_prompt >/dev/null; then
+        __promox_color_prompt() {
+            local status=$? prompt=$PS1 title='' color=32
+            local debian_title="\[\e]0;${debian_chroot:+($debian_chroot)}\u@\h: \w\a\]"
+            if [[ $prompt == "$debian_title"* ]]; then
+                title=$debian_title
+                prompt=${prompt#"$debian_title"}
+            fi
+
+            case "$prompt" in
+                '\u@\h:\w\$ '|'${debian_chroot:+($debian_chroot)}\u@\h:\w\$ ')
+                    if (( EUID == 0 )); then color=31; fi
+                    PS1=$title'${debian_chroot:+($debian_chroot)}\[\e[1;'"$color"'m\]\u@\h\[\e[0m\]:\[\e[1;34m\]\w\[\e[0m\]\$ '
+                    ;;
+            esac
+            return "$status"
+        }
+        # L'invite personnelle peut être définie après le fichier Bash système.
+        PROMPT_COMMAND+=(__promox_color_prompt)
+    fi
+fi
+BASH_COLORS
+printf '%s\n' "$color_end" >> "$work/bashrc"
+bash -n "$work/bashrc" || die 'Syntaxe invalide dans le fichier Bash système préparé.'
+
 save_file() {
     local input=$1 target=$2 mode=$3
     [[ ! -L $target ]] || die "Fichier cible symbolique : $target."
@@ -320,6 +363,7 @@ if [[ -n $resolv_head ]]; then save_file "$work/resolv-head" "$resolv_head" 0644
 if [[ -n $dns ]]; then save_file "$work/resolv" /etc/resolv.conf 0644; fi
 save_file "$work/infos-serveur" /usr/local/bin/infos-serveur 0755
 save_file "$work/connexion" /etc/profile.d/90-serveur-info.sh 0644
+save_file "$work/bashrc" "$bashrc" 0644
 chmod 0755 /usr/local/bin/infos-serveur
 
 printf '\nConfiguration enregistrée dans %s.\n' "$network_file"
