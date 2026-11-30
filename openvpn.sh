@@ -1021,7 +1021,7 @@ assert_matches() {
         printf '%s\n' "$result" >&2
         die 'Le filtre ne peut pas être chargé.'
     fi
-    if ! grep -Eq "^Lines: [0-9]+ lines?, $expected matched," <<< "$result"; then
+    if ! grep -Eq "^Lines: [0-9]+ lines?, (0 ignored, )?$expected matched," <<< "$result"; then
         printf '%s\n' "$result" >&2
         die "Résultat inattendu pour ${log##*/} ($expected correspondance(s) attendue(s))."
     fi
