@@ -78,7 +78,7 @@ exec 9>/run/agrandir-racine-avec-swap.lock
 flock -n 9 || die 'Une opération est déjà en cours.'
 offline() {
     local devices swaps node kind mounted seen=0
-    devices=$(lsblk --list --noheadings --paths --raw -o NAME,TYPE,MOUNTPOINTS "$disk")
+    devices=$(lsblk --noheadings --paths --raw -o NAME,TYPE,MOUNTPOINT "$disk")
     swaps=$(swapon --show=NAME --noheadings --raw)
     while read -r node kind mounted; do
         [[ -z $mounted ]] || die "$node est monté. Démarrer depuis un ISO de secours."
