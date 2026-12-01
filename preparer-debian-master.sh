@@ -230,7 +230,7 @@ package_installed() {
 }
 
 missing_packages=()
-for package in ca-certificates curl gnupg git mc sudo adduser iproute2 ifupdown \
+for package in ca-certificates curl gnupg git mc sudo adduser iproute2 ifupdown cloud-guest-utils \
     openssh-server qemu-guest-agent fail2ban python3-systemd nftables; do
     if ! package_installed "$package"; then missing_packages+=("$package"); fi
 done
