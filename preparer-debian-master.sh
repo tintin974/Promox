@@ -367,6 +367,34 @@ save_file "$work/infos-serveur" /usr/local/bin/infos-serveur 0755
 chmod 0755 /usr/local/bin/infos-serveur
 save_file "$work/connexion" /etc/profile.d/90-serveur-info.sh 0644
 
+# Récupérer les scripts avec les droits du compte qui les utilisera sur les clones.
+IFS=: read -r _ _ _ _ _ admin_home _ < <(getent passwd "$admin")
+[[ $admin_home == /* && $admin_home != / && -d $admin_home ]] ||
+    die "Dossier personnel introuvable pour $admin."
+repo_url=https://github.com/tintin974/Promox.git
+repo_dir=$admin_home/scripts/Promox
+runuser -u "$admin" -- mkdir -p -- "$admin_home/scripts"
+git_admin=(runuser -u "$admin" -- env GIT_TERMINAL_PROMPT=0 git)
+
+if [[ -e $repo_dir/.git ]]; then
+    [[ $("${git_admin[@]}" -C "$repo_dir" remote get-url origin) == "$repo_url" &&
+       $("${git_admin[@]}" -C "$repo_dir" branch --show-current) == main ]] ||
+        die "Le dépôt $repo_dir doit utiliser $repo_url et la branche main."
+    repo_status=$("${git_admin[@]}" -C "$repo_dir" status --porcelain) || die "Lecture impossible de $repo_dir."
+    [[ -z $repo_status ]] ||
+        die "Le dépôt $repo_dir contient des modifications locales. Termine-les avant de relancer."
+    "${git_admin[@]}" -C "$repo_dir" pull --ff-only origin main ||
+        die "Mise à jour Git impossible dans $repo_dir."
+    current_commit=$("${git_admin[@]}" -C "$repo_dir" rev-parse HEAD) || die "HEAD introuvable dans $repo_dir."
+    fetched_commit=$("${git_admin[@]}" -C "$repo_dir" rev-parse FETCH_HEAD) || die "Révision distante introuvable dans $repo_dir."
+    [[ $current_commit == "$fetched_commit" ]] ||
+        die "Le dépôt $repo_dir contient des commits locaux qui ne figurent pas sur main."
+else
+    "${git_admin[@]}" clone --branch main --single-branch "$repo_url" "$repo_dir" ||
+        die "Clonage Git impossible dans $repo_dir. Vérifier le DNS, l’accès GitHub et le dossier cible."
+fi
+printf 'Scripts disponibles dans %s\n' "$repo_dir"
+
 printf '\nMaster Debian prêt. Compte sudo : %s\n' "$admin"
 printf 'Sauvegardes des fichiers modifiés : %s\n' "$backup_dir"
 printf '%s\n' 'Ouvrir une nouvelle session pour voir l’accueil couleur.'
