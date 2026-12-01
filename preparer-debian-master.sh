@@ -251,8 +251,38 @@ add_vendor_repo "$egroupware_repo" "$egroupware_repo/Release.key" \
     "$egroupware_key" /etc/apt/sources.list.d/egroupware.list \
     "deb [signed-by=$egroupware_key] $egroupware_repo/ /"
 
+if ! awk '
+    $2 == "stable" && $3 ~ /^https?:\/\/download\.webmin\.com\/download\/(newkey\/)?repository\/?$/ { found=1 }
+    END { exit !found }
+' <<< "$targets"; then
+    curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+        --retry 2 --connect-timeout 10 --max-time 60 --output "$work/webmin-setup-repo.sh" \
+        https://raw.githubusercontent.com/webmin/webmin/master/webmin-setup-repo.sh ||
+        die 'Le téléchargement du script officiel du dépôt Webmin a échoué.'
+    sh "$work/webmin-setup-repo.sh" --stable --force ||
+        die 'Impossible de configurer le dépôt stable Webmin.'
+fi
+
 apt-get update --error-on=any ||
     die 'Un dépôt ne répond pas ou sa signature est refusée. Vérifier les messages APT ci-dessus.'
+
+apt-get install -y --install-recommends webmin
+webmin_config=/etc/webmin/miniserv.conf
+[[ -f $webmin_config && ! -L $webmin_config ]] ||
+    die 'Configuration Webmin introuvable ou non standard.'
+# Le même réglage doit rester utilisable sur chaque clone, quelle que soit son IP.
+awk '!/^[[:blank:]]*(bind|port|listen|sockets|ssl|allow)=/' "$webmin_config" > "$work/miniserv.conf"
+printf '%s\n' 'port=10000' 'listen=0' 'ssl=1' \
+    'allow=127.0.0.1 192.168.0.0/255.255.254.0' >> "$work/miniserv.conf"
+if ! cmp -s -- "$webmin_config" "$work/miniserv.conf"; then
+    save_file "$work/miniserv.conf" "$webmin_config" 0600
+    systemctl restart webmin.service ||
+        die 'Impossible d’appliquer la configuration Webmin. Consulter journalctl -u webmin.service.'
+fi
+systemctl enable --now webmin.service ||
+    die 'Impossible d’activer Webmin. Consulter journalctl -u webmin.service.'
+systemctl is-active --quiet webmin.service || die 'Webmin est inactif.'
+printf '%s\n' 'Webmin actif sur HTTPS, port 10000. Accès autorisé depuis le LAN 192.168.0.0/23.'
 
 if [[ -z $local_uid ]]; then adduser --comment 'Administration du serveur' "$admin"; fi
 usermod -aG sudo "$admin"
