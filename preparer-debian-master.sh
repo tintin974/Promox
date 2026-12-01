@@ -19,14 +19,33 @@ case "$architecture" in
     amd64|arm64) ;;
     *) die "Le dépôt OpenVPN ne prend pas en charge l’architecture $architecture." ;;
 esac
-[[ -t 0 ]] || die 'Ouvrir une console interactive pour saisir le compte administrateur.'
-read -r -p 'Compte administrateur [administrateur] : ' admin || die 'Saisie interrompue.'
-admin=${admin:-administrateur}
-[[ $admin =~ ^[a-z_][a-z0-9_-]{0,30}$ && $admin != root ]] || die 'Nom de compte administrateur invalide.'
+[[ -t 0 ]] || die 'Ouvrir une console interactive pour choisir le compte local.'
+IFS= read -r -p 'Créer un compte administrateur avec droits sudo ? [o/N] ' choice ||
+    die 'Saisie interrompue.'
+case "${choice,,}" in
+    o|oui) create_admin=1 ;;
+    ''|n|non) create_admin=0 ;;
+    *) die 'Répondre par o ou n.' ;;
+esac
+
+if (( create_admin )); then
+    IFS= read -r -p 'Nom du compte administrateur [administrateur] : ' admin || die 'Saisie interrompue.'
+    admin=${admin:-administrateur}
+else
+    default_user=${SUDO_USER:-administrateur}
+    if [[ $default_user == root ]]; then default_user=administrateur; fi
+    IFS= read -r -p "Compte existant pour recevoir les scripts Git [$default_user] : " admin ||
+        die 'Saisie interrompue.'
+    admin=${admin:-$default_user}
+fi
+
+[[ $admin =~ ^[a-z_][a-z0-9_-]{0,30}$ && $admin != root ]] || die 'Nom de compte local invalide.'
 local_uid=$(awk -F: -v user="$admin" '$1 == user { print $3; exit }' /etc/passwd)
 if [[ -n $local_uid ]]; then
     uid_min=$(awk '$1 == "UID_MIN" { print $2; exit }' /etc/login.defs)
     (( local_uid >= ${uid_min:-1000} )) || die "Le compte $admin est un compte système."
+elif (( ! create_admin )); then
+    die "Le compte local $admin n’existe pas. Choisir un compte existant ou autoriser sa création."
 elif getent passwd "$admin" >/dev/null; then
     die "Le compte $admin existe déjà en dehors de la base locale."
 fi
@@ -204,10 +223,25 @@ if [[ -s $work/apt-online ]]; then
     printf 'Dépôts ajoutés dans %s.\n' "$online_file"
 fi
 
-apt-get update --error-on=any || die 'Échec de la mise à jour APT. Vérifier le réseau, le DNS et les dépôts affichés.'
-apt-get install -y --no-install-recommends \
-    ca-certificates curl gnupg git mc sudo adduser iproute2 ifupdown \
-    openssh-server qemu-guest-agent fail2ban python3-systemd nftables
+package_installed() {
+    local package_status
+    package_status=$(dpkg-query -W -f='${db:Status-Status}' -- "$1" 2>/dev/null) &&
+        [[ $package_status == installed ]]
+}
+
+missing_packages=()
+for package in ca-certificates curl gnupg git mc sudo adduser iproute2 ifupdown \
+    openssh-server qemu-guest-agent fail2ban python3-systemd nftables; do
+    if ! package_installed "$package"; then missing_packages+=("$package"); fi
+done
+if (( ${#missing_packages[@]} )); then
+    printf 'Paquets manquants : %s\n' "${missing_packages[*]}"
+    apt-get update --error-on=any ||
+        die 'Échec de la mise à jour APT. Vérifier le réseau, le DNS et les dépôts affichés.'
+    apt-get install -y --no-install-recommends "${missing_packages[@]}"
+else
+    printf '%s\n' 'Les paquets de base sont déjà installés.'
+fi
 
 # Chaque dépôt tiers utilise sa propre clé. Les sources actives sont réutilisées.
 install -d -m 0755 /etc/apt/keyrings
@@ -266,11 +300,18 @@ fi
 apt-get update --error-on=any ||
     die 'Un dépôt ne répond pas ou sa signature est refusée. Vérifier les messages APT ci-dessus.'
 
-apt-get install -y --install-recommends webmin
+if package_installed webmin; then
+    printf '%s\n' 'Webmin est déjà installé.'
+else
+    apt-get install -y --install-recommends webmin
+fi
 
-if [[ -z $local_uid ]]; then adduser --comment 'Administration du serveur' "$admin"; fi
-usermod -aG sudo "$admin"
-groups "$admin" | grep -qw sudo || die "Le compte $admin doit appartenir au groupe sudo."
+if (( create_admin )); then
+    if [[ -z $local_uid ]]; then adduser --comment 'Administration du serveur' "$admin"; fi
+    usermod -aG sudo "$admin"
+    groups "$admin" | grep -qw sudo || die "Le compte $admin doit appartenir au groupe sudo."
+    printf 'Compte sudo : %s\n' "$admin"
+fi
 
 if ! systemctl is-active --quiet ssh.service ssh.socket; then
     systemctl enable --now ssh.service || die 'Impossible de démarrer SSH.'
@@ -395,6 +436,6 @@ else
 fi
 printf 'Scripts disponibles dans %s\n' "$repo_dir"
 
-printf '\nMaster Debian prêt. Compte sudo : %s\n' "$admin"
+printf '\nMaster Debian prêt.\n'
 printf 'Sauvegardes des fichiers modifiés : %s\n' "$backup_dir"
 printf '%s\n' 'Ouvrir une nouvelle session pour voir l’accueil couleur.'
