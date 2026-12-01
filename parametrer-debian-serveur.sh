@@ -203,6 +203,29 @@ if [[ -n $dns ]]; then
     fi
 fi
 
+# Reporter une adresse d’écoute Webmin héritée du Master sur le clone.
+webmin_config=/etc/webmin/miniserv.conf
+webmin_bind=''
+if [[ -f $webmin_config && ! -L $webmin_config ]]; then
+    webmin_bind=$(awk -F= '
+        $1 == "bind" { count++; address=$2 }
+        END { if (count == 1) print address }
+    ' "$webmin_config")
+fi
+if [[ -n $webmin_bind && $webmin_bind != "$address" &&
+      $webmin_bind != 0.0.0.0 && $webmin_bind != 127.* ]] &&
+   ipv4_number "$webmin_bind" >/dev/null; then
+    # Une adresse encore portée par une autre interface conserve son rôle.
+    webmin_other_interface=$(ip -o -4 addr show | awk -v dev="$interface" -v ip="$webmin_bind" '
+        { split($4, cidr, "/") }
+        $2 != dev && cidr[1] == ip { print $2; exit }
+    ')
+    if [[ -z $webmin_other_interface ]]; then
+        awk -v ip="$address" '/^bind=/ { print "bind=" ip; next } { print }' \
+            "$webmin_config" > "$work/miniserv.conf"
+    fi
+fi
+
 save_file() {
     local input=$1 target=$2 mode=$3
     [[ ! -L $target ]] || die "Fichier cible symbolique : $target."
@@ -233,6 +256,9 @@ printf 'Interface     %s\n' "$interface"
 printf 'IPv4          %s/%s\n' "$address" "$prefix"
 printf 'Passerelle    %s\n' "$gateway"
 printf 'DNS           %s\n' "$dns"
+if [[ -f $work/miniserv.conf ]]; then
+    printf 'Webmin        Adresse d’écoute %s → %s\n' "$webmin_bind" "$address"
+fi
 IFS= read -r -p 'Enregistrer ces paramètres ? [o/N] ' confirmation ||
     die 'Saisie interrompue.'
 case "${confirmation,,}" in
@@ -246,6 +272,10 @@ save_file "$work/hosts" /etc/hosts 0644
 save_file "$work/network" "$network_file" 0644
 if [[ -n $resolv_head ]]; then save_file "$work/resolv-head" "$resolv_head" 0644; fi
 if [[ -n $resolver ]]; then save_file "$work/resolv" "$resolver" 0644; fi
+
+if [[ -f $work/miniserv.conf ]]; then
+    save_file "$work/miniserv.conf" "$webmin_config" 0600
+fi
 
 printf '\nParamètres enregistrés. Sauvegardes dans %s.\n' "$backup_dir"
 printf '%s\n' 'Redémarrer depuis la console Proxmox pour appliquer le nom et l’IPv4.'
