@@ -52,15 +52,17 @@ swap_uuid=$(blkid -p -s UUID -o value "$swap")
 [[ $swap_uuid =~ ^[[:xdigit:]]{8}(-[[:xdigit:]]{4}){3}-[[:xdigit:]]{12}$ ]] ||
     die 'UUID de swap invalide.'
 
-growth=$(( (sectors - last) / 2048 * 2048 ))
-root_size=$(( sizes[$root] + growth ))
-(( growth > 0 )) || { printf '%s\n' 'Aucun espace supplémentaire à intégrer.'; exit 0; }
+# La racine peut occuper l'espace jusqu'à la première partition qui la suit.
+next_partition=${extended:-$swap}
+swap_shift=$(( (sectors - last) / 2048 * 2048 ))
+root_size=$(( starts[$next_partition] + swap_shift - starts[$root] ))
+(( root_size > sizes[$root] )) || { printf '%s\n' 'Aucun espace supplémentaire à intégrer.'; exit 0; }
 proposal=$(
     while IFS= read -r line; do
         if [[ $line =~ $line_pattern ]]; then
             node=${BASH_REMATCH[1]}
             start=${BASH_REMATCH[2]} size=${BASH_REMATCH[3]}
-            if [[ $node == "$root" ]]; then size=$root_size; else start=$(( start + growth )); fi
+            if [[ $node == "$root" ]]; then size=$root_size; else start=$(( start + swap_shift )); fi
             printf '%s : start=%s, size=%s, type=%s%s\n' "$node" "$start" "$size" \
                 "${BASH_REMATCH[4]}" "${BASH_REMATCH[5]}"
         else
@@ -78,7 +80,7 @@ exec 9>/run/agrandir-racine-avec-swap.lock
 flock -n 9 || die 'Une opération est déjà en cours.'
 offline() {
     local devices swaps node kind mounted seen=0
-    devices=$(lsblk --noheadings --paths --raw -o NAME,TYPE,MOUNTPOINT "$disk")
+    devices=$(lsblk --list --noheadings --paths --raw -o NAME,TYPE,MOUNTPOINTS "$disk")
     swaps=$(swapon --show=NAME --noheadings --raw)
     while read -r node kind mounted; do
         [[ -z $mounted ]] || die "$node est monté. Démarrer depuis un ISO de secours."
@@ -121,25 +123,27 @@ while read -r source target filesystem _; do
     found_root=1
 done < "$backup/fstab"
 (( found_root )) || die 'Montage racine ext4 introuvable dans fstab.'
-swap_label=$(blkid -p -s LABEL -o value "$swap" || true)
-{
-    while IFS= read -r line || [[ -n $line ]]; do
-        read -r source target filesystem _ <<< "$line"
-        if [[ $source != \#* && $filesystem == swap ]]; then
-            if [[ $source == /swapfile ]]; then
-                printf '# Remplacé par la partition de swap : %s\n' "$line"
-                continue
+if (( swap_shift > 0 )); then
+    swap_label=$(blkid -p -s LABEL -o value "$swap" || true)
+    {
+        while IFS= read -r line || [[ -n $line ]]; do
+            read -r source target filesystem _ <<< "$line"
+            if [[ $source != \#* && $filesystem == swap ]]; then
+                if [[ $source == /swapfile ]]; then
+                    printf '# Remplacé par la partition de swap : %s\n' "$line"
+                    continue
+                fi
+                if [[ $source == *=* ]]; then source=$(findfs "$source"); fi
+                if [[ $(readlink -f -- "$source") == "$swap" ]]; then
+                    printf '# Remplacé par la partition de swap : %s\n' "$line"
+                    continue
+                fi
             fi
-            if [[ $source == *=* ]]; then source=$(findfs "$source"); fi
-            if [[ $(readlink -f -- "$source") == "$swap" ]]; then
-                printf '# Remplacé par la partition de swap : %s\n' "$line"
-                continue
-            fi
-        fi
-        printf '%s\n' "$line"
-    done < "$backup/fstab"
-    printf 'UUID=%s none swap sw 0 0\n' "$swap_uuid"
-} > "$backup/fstab.nouveau"
+            printf '%s\n' "$line"
+        done < "$backup/fstab"
+        printf 'UUID=%s none swap sw 0 0\n' "$swap_uuid"
+    } > "$backup/fstab.nouveau"
+fi
 umount "$mount_dir"
 
 offline
@@ -153,23 +157,27 @@ normalize() { sed -E 's/[[:blank:]]+//g' ; }
 for node in "$root" "$swap"; do
     expected_start=${starts[$node]} expected_size=${sizes[$node]}
     if [[ $node == "$root" ]]; then expected_size=$root_size
-    else expected_start=$(( expected_start + growth ))
+    else expected_start=$(( expected_start + swap_shift ))
     fi
     [[ $(blockdev --getsz "$node") == "$expected_size" &&
        $(<"/sys/class/block/${node##*/}/start") == "$expected_start" ]] ||
         die "Le noyau ne voit pas la nouvelle géométrie de $node. Rester dans la session de secours."
 done
-swap_args=(-U "$swap_uuid")
-if [[ -n $swap_label ]]; then swap_args+=(-L "$swap_label"); fi
-mkswap "${swap_args[@]}" "$swap"
+if (( swap_shift > 0 )); then
+    swap_args=(-U "$swap_uuid")
+    if [[ -n $swap_label ]]; then swap_args+=(-L "$swap_label"); fi
+    mkswap "${swap_args[@]}" "$swap"
+fi
 resize2fs "$root"
 
-mount -t ext4 "$root" "$mount_dir"
-cmp -s "$backup/fstab" "$fstab" || die 'fstab a changé pendant l’intervention.'
-replacement=$(mktemp "$mount_dir/etc/.fstab.XXXXXXXX")
-cp -p -- "$fstab" "$replacement"
-cat "$backup/fstab.nouveau" > "$replacement"
-mv -T -- "$replacement" "$fstab"
-umount "$mount_dir"
+if (( swap_shift > 0 )); then
+    mount -t ext4 "$root" "$mount_dir"
+    cmp -s "$backup/fstab" "$fstab" || die 'fstab a changé pendant l’intervention.'
+    replacement=$(mktemp "$mount_dir/etc/.fstab.XXXXXXXX")
+    cp -p -- "$fstab" "$replacement"
+    cat "$backup/fstab.nouveau" > "$replacement"
+    mv -T -- "$replacement" "$fstab"
+    umount "$mount_dir"
+fi
 lsblk -o NAME,SIZE,FSTYPE "$disk"
 printf '%s\n' 'Terminé. Sous Debian, vérifier df -hT / et sudo swapon --show.'
