@@ -79,6 +79,15 @@ sudo journalctl -u openvpn-profils.service -n 40 --no-pager
 
 Sur la VM qui héberge les dossiers, lancez `sudo ./configurer-partages-manta.sh`. Le menu installe ou démarre Samba, liste les partages gérés, crée, modifie ou retire un partage et gère les comptes Samba locaux.
 
+Pour les menus et champs de saisie graphiques dans le terminal, utilisez le mode `--graphique`. Il nécessite `whiptail` et un terminal d’au moins 72 colonnes sur 20 lignes.
+
+```bash
+sudo apt install whiptail
+sudo ./configurer-partages-manta.sh --graphique
+```
+
+Utilisez les flèches pour naviguer, Tab pour passer d’un bouton à l’autre et Échap pour annuler. Les résultats des commandes et la saisie des mots de passe Samba restent dans le terminal.
+
 Pour un partage, indiquez le **nom visible sur le réseau** et le **chemin complet du dossier à partager**. Par exemple, saisissez `ged` et `/srv/ged` pour publier directement `/srv/ged` sous le nom `ged`. Le chemin doit être absolu et sans lien symbolique. Lors d’une modification, le chemin actuel est proposé par défaut. Si le volume figure dans `/etc/fstab`, montez-le avant de continuer. Le menu propose les modèles `manta-documents` et `manta-sauvegardes`, l’accès invité ou par comptes, la lecture seule ou la lecture-écriture, et les réseaux autorisés. Le réseau proposé est `192.168.0.0/23`.
 
 Le script sauvegarde et valide `/etc/samba/smb.conf` et applique les ACL à l’emplacement choisi après confirmation. Le retrait d’un partage retire sa publication Samba et ferme ses connexions, tout en conservant le dossier et ses fichiers. Le mode invité en écriture permet aussi de supprimer les fichiers du partage. Windows peut bloquer les connexions invitées selon sa configuration SMB. [Documentation Microsoft sur l’accès SMB invité](https://learn.microsoft.com/windows-server/storage/file-server/enable-insecure-guest-logons-smb2-and-smb3)

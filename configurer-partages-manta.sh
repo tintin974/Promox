@@ -8,7 +8,7 @@ umask 077
 die() { printf 'Arrêt : %s\n' "$*" >&2; exit 1; }
 
 if [[ ${1:-} == --help && $# == 1 ]]; then
-    printf 'Usage : sudo bash %s\n' "$0"
+    printf 'Usage : sudo bash %s [--graphique]\n' "$0"
     exit 0
 fi
 (( EUID == 0 )) || die 'Exécuter avec sudo.'
@@ -21,15 +21,63 @@ smb_conf=/etc/samba/smb.conf
 guest_user=manta-invite
 share_group=manta-partages
 script=${BASH_SOURCE[0]}
+interface=texte
+if [[ ${1:-} == --graphique ]]; then
+    shift
+    if command -v whiptail >/dev/null && [[ ${TERM:-dumb} != dumb ]] &&
+        dimensions=$(stty size </dev/tty 2>/dev/null); then
+        read -r rows cols <<< "$dimensions"
+        if (( rows >= 20 && cols >= 72 )); then interface=graphique; fi
+    fi
+    if [[ $interface == texte ]]; then
+        printf '%s\n' 'Mode texte. Le mode graphique nécessite whiptail et un terminal d’au moins 72 × 20.' >&2
+    fi
+fi
+
+dialogue() {
+    LC_ALL=C.UTF-8 whiptail --title 'Gestion Samba Manta' --output-fd 3 \
+        "$@" 3>&1 >/dev/tty </dev/tty
+}
 
 ask() {
     local prompt=$1 default=${2:-} answer
-    if [[ -n $default ]]; then prompt="$prompt [$default]"; fi
-    IFS= read -r -p "$prompt : " answer || die 'Saisie interrompue.'
+    if [[ $interface == graphique ]]; then
+        answer=$(dialogue --ok-button Valider --cancel-button Annuler \
+            --inputbox "$prompt" 11 72 "$default") || return 130
+    else
+        if [[ -n $default ]]; then prompt="$prompt [$default]"; fi
+        IFS= read -r -p "$prompt : " answer || die 'Saisie interrompue.'
+    fi
     printf '%s' "${answer:-$default}"
 }
 
-confirm() { [[ $(ask "$1 (oui/non)" non) == oui ]]; }
+confirm() {
+    local question=$1 details=${2:-}
+    if [[ $interface == graphique ]]; then
+        if [[ -n $details ]]; then question+=$'\n\n'"$details"; fi
+        dialogue --yes-button Oui --no-button Non --defaultno --yesno "$question" 17 72
+    else
+        if [[ -n $details ]]; then printf '\n%s\n' "$details"; fi
+        [[ $(ask "$question (oui/non)" non) == oui ]]
+    fi
+}
+
+choose() {
+    local title=$1 choice
+    shift
+    if [[ $interface == graphique ]]; then
+        choice=$(dialogue --ok-button Ouvrir --cancel-button Retour \
+            --menu "$title" 19 72 8 "$@") || choice=0
+        printf '%s' "$choice"
+        return
+    fi
+    printf '\n%s\n' "$title" >&2
+    while (( $# )); do
+        printf '  %s. %s\n' "$1" "$2" >&2
+        shift 2
+    done
+    ask 'Choix' 0
+}
 
 valid_account() { [[ $1 =~ ^[a-z_][a-z0-9_-]{0,30}$ ]]; }
 
@@ -267,7 +315,7 @@ configure_share() {
     local profile=${1:-} old_name=${2:-} old_data='' default_name default_directory
     local name directory old_path old_writer old_reader writer reader
     local mode default_mode=invite access default_access=ecriture read_only guest users='' input network
-    local other other_path match account
+    local other other_path match account summary
     local -a networks=() names=()
 
     case $profile in
@@ -346,13 +394,13 @@ configure_share() {
     writer=$(ask_local_account 'Compte Linux local en écriture (ou aucun)' "${old_writer:-aucun}")
     reader=$(ask_local_account 'Compte Linux de l’agent local en lecture (ou aucun)' "${old_reader:-aucun}")
 
-    printf '\n%s  →  %s (%s, %s)\n' "$name" "$directory" "$mode" "$access"
-    printf 'Les permissions seront appliquées aux fichiers présents dans ce dossier.\n'
+    summary=$(printf '%s → %s (%s, %s)\nRéseaux : %s\nLes droits seront appliqués aux fichiers présents.' \
+        "$name" "$directory" "$mode" "$access" "${networks[*]}")
     if [[ -n $old_path && $old_path != "$directory" ]]; then
-        printf 'Les fichiers existants restent à leur emplacement actuel : %s.\n' "$old_path"
+        summary+=$'\n'"Emplacement actuel des fichiers : $old_path"
     fi
-    if [[ -n $old_name ]]; then printf 'Les connexions à ce partage seront fermées à l’application.\n'; fi
-    confirm 'Appliquer ce partage' || return 0
+    if [[ -n $old_name ]]; then summary+=$'\n''Les connexions au partage seront fermées.'; fi
+    confirm 'Appliquer ce partage' "$summary" || return 0
 
     sections except "$old_name" > "$workspace/shares"
     {
@@ -387,8 +435,8 @@ manage_existing_share() {
         configure_share '' "$name"
         return
     fi
-    printf 'Le dossier et ses fichiers restent sur le serveur : %s.\n' "$(field path <<< "$data")"
-    confirm "Supprimer le partage réseau $name et fermer ses connexions" || return 0
+    confirm "Supprimer le partage réseau $name et fermer ses connexions" \
+        "Dossier conservé sur le serveur : $(field path <<< "$data")." || return 0
     sections except "$name" > "$workspace/shares"
     save_shares no
     close_share "$name"
@@ -429,8 +477,13 @@ manage_account() {
 }
 
 run_action() {
-    if ! bash "$script" --action "$@"; then
-        printf 'Retour au menu.\n' >&2
+    local status=0
+    local -a arguments=()
+    if [[ $interface == graphique ]]; then arguments+=(--graphique); fi
+    bash "$script" "${arguments[@]}" --action "$@" || status=$?
+    if (( status != 0 && status != 130 )); then printf 'Retour au menu.\n' >&2; fi
+    if [[ $interface == graphique ]] && (( status != 130 )); then
+        IFS= read -r -p 'Entrée pour revenir au menu… ' _ || true
     fi
 }
 
@@ -456,8 +509,9 @@ fi
 accounts_menu() {
     local choice
     while true; do
-        printf '\nComptes Samba\n  1. Lister\n  2. Ajouter\n  3. Changer un mot de passe\n  4. Activer\n  5. Désactiver\n  6. Supprimer\n  0. Retour\n'
-        choice=$(ask 'Choix' 0)
+        choice=$(choose 'Comptes Samba' \
+            1 Lister 2 Ajouter 3 'Changer un mot de passe' 4 Activer \
+            5 Désactiver 6 Supprimer 0 Retour)
         case $choice in
             1) run_action comptes-liste ;;
             2) run_action comptes-ajout ;;
@@ -472,8 +526,10 @@ accounts_menu() {
 }
 
 while true; do
-    printf '\nGestion des partages Manta\n  1. Installer ou démarrer Samba\n  2. Lister les partages gérés\n  3. Créer un partage\n  4. Modifier un partage\n  5. Supprimer un partage\n  6. Gérer les comptes Samba\n  0. Quitter\n'
-    choice=$(ask 'Choix' 0)
+    choice=$(choose 'Gestion des partages Manta' \
+        1 'Installer ou démarrer Samba' 2 'Lister les partages gérés' \
+        3 'Créer un partage' 4 'Modifier un partage' 5 'Supprimer un partage' \
+        6 'Gérer les comptes Samba' 0 Quitter)
     case $choice in
         1)
             run_action install
