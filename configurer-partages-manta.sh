@@ -196,8 +196,7 @@ prepare_permissions() {
     if findmnt -rn -o TARGET | awk -v prefix="$directory/" 'index($0,prefix)==1 { found=1 } END { exit !found }'; then
         die 'Un autre volume est monté sous le dossier partagé.'
     fi
-    (umask 022; mkdir -p -- "$storage")
-    mkdir -p -- "$directory"
+    (umask 022; mkdir -p -m 0700 -- "$directory")
     getfacl -R -P -p -- "$directory" > "$workspace/acl"
     restore_acl=1
 
@@ -265,16 +264,16 @@ save_shares() {
 }
 
 configure_share() {
-    local profile=${1:-} old_name=${2:-} old_data='' default_name default_folder
-    local name storage directory folder old_path old_writer old_reader writer reader
+    local profile=${1:-} old_name=${2:-} old_data='' default_name default_directory
+    local name directory old_path old_writer old_reader writer reader
     local mode default_mode=invite access default_access=ecriture read_only guest users='' input network
     local other other_path match account
     local -a networks=() names=()
 
     case $profile in
-        documents) default_name=manta-documents; default_folder=documents ;;
-        sauvegardes) default_name=manta-sauvegardes; default_folder=sauvegardes ;;
-        *) default_name=''; default_folder='' ;;
+        documents) default_name=manta-documents; default_directory=/srv/manta/documents ;;
+        sauvegardes) default_name=manta-sauvegardes; default_directory=/srv/manta/sauvegardes ;;
+        *) default_name=''; default_directory='' ;;
     esac
     if [[ -n $old_name ]]; then
         old_data=$(sections one "$old_name")
@@ -294,16 +293,8 @@ configure_share() {
         die "Le nom $name est déjà utilisé par Samba."
     fi
 
-    storage=$(field '# manta-storage' <<< "$old_data")
-    if [[ -n $old_path ]]; then
-        storage=${storage:-${old_path%/*}}
-        default_folder=${old_path##*/}
-    fi
-    storage=$(ask 'Point de montage ou dossier de stockage' "${storage:-/srv/manta}")
-    check_path "$storage"
-    folder=$(ask 'Sous-dossier à partager' "${default_folder:-${name// /-}}")
-    [[ $folder =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ ]] || die 'Indiquer un nom de sous-dossier sans espace.'
-    directory=$storage/$folder
+    directory=$(ask 'Chemin complet du dossier à partager' "${old_path:-${default_directory:-/srv/manta/${name// /-}}}")
+    directory=${directory%/}
     check_path "$directory"
     while IFS= read -r other; do
         other_path=$(sections one "$other" | field path)
@@ -366,7 +357,7 @@ configure_share() {
     sections except "$old_name" > "$workspace/shares"
     {
         printf '[%s]\n    path = %s\n' "$name" "$directory"
-        printf '    # manta-storage = %s\n    # manta-writer = %s\n    # manta-reader = %s\n' "$storage" "$writer" "$reader"
+        printf '    # manta-writer = %s\n    # manta-reader = %s\n' "$writer" "$reader"
         printf '    guest ok = %s\n    guest only = %s\n    force user = %s\n' "$guest" "$guest" "$guest_user"
         printf '    valid users = %s\n    invalid users =\n    admin users =\n    read list =\n    write list =\n' "$users"
         printf '    read only = %s\n    inherit acls = yes\n    wide links = no\n' "$read_only"
