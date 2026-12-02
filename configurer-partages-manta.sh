@@ -37,14 +37,23 @@ valid_ipv4() {
     done
 }
 
-volume=$(ask 'Point de montage du disque de données' /srv/manta)
-[[ $volume =~ ^(/[a-zA-Z0-9_][a-zA-Z0-9_.-]*)+$ ]] ||
+data_dir=$(ask 'Dossier des données Manta' /srv/manta)
+[[ $data_dir =~ ^(/[a-zA-Z0-9_][a-zA-Z0-9_.-]*)+$ ]] ||
     die 'Indiquer un chemin absolu sans espace, par exemple /srv/manta.'
-[[ $(realpath -e -- "$volume") == "$volume" ]] && mountpoint -q -- "$volume" ||
-    die "Monter le disque de données sur $volume avant de continuer."
 
-backup_dir=$volume/sauvegardes
-docs_dir=$volume/documents
+check_data_dir() {
+    [[ ! -L $data_dir && $(realpath -m -- "$data_dir") == "$data_dir" &&
+       ( ! -e $data_dir || -d $data_dir ) ]] ||
+        die "$data_dir doit être un répertoire sans lien symbolique dans le chemin."
+    if findmnt --fstab --noheadings --mountpoint "$data_dir" >/dev/null 2>&1 &&
+        ! mountpoint -q -- "$data_dir"; then
+        die "Le volume déclaré dans /etc/fstab pour $data_dir doit être monté."
+    fi
+}
+check_data_dir
+
+backup_dir=$data_dir/sauvegardes
+docs_dir=$data_dir/documents
 for target in "$backup_dir" "$docs_dir"; do
     [[ ! -L $target && ( ! -e $target || -d $target ) ]] ||
         die "$target doit être un répertoire ordinaire."
@@ -89,7 +98,8 @@ for network in "${networks[@]}"; do
     fi
 done
 
-printf '\nDépôt HFSQL : %s (écriture locale par %s)\n' "$backup_dir" "$producer"
+printf '\nDossier des données : %s (créé s’il est absent)\n' "$data_dir"
+printf 'Dépôt HFSQL : %s (écriture locale par %s)\n' "$backup_dir" "$producer"
 printf 'PDF : %s (lecture, modification et suppression)\n' "$docs_dir"
 printf 'Les deux partages seront accessibles sans identifiant ni mot de passe.\n'
 printf 'Réseaux autorisés : %s\n' "${networks[*]}"
@@ -178,6 +188,10 @@ done
 gpasswd -M "$guest_user" "$share_group"
 gpasswd -M "$agent" "$backup_group"
 
+check_data_dir
+# Le répertoire parent doit être traversable. Les sous-dossiers restent
+# privés et leurs accès sont attribués par les ACL ci-dessous.
+(umask 022; mkdir -p -- "$data_dir")
 mkdir -p -- "$docs_dir" "$backup_dir"
 # Accorder les accès sur les données existantes et par défaut dans les nouveaux dossiers.
 find "$docs_dir" -xdev -type d -exec setfacl -m "g:$share_group:rwx,d:g:$share_group:rwx" -- {} +
@@ -188,22 +202,23 @@ find "$backup_dir" -xdev -type d -exec setfacl -m \
 find "$backup_dir" -xdev -type d -exec setfacl -d -m "$backup_dir_acl" -- {} +
 find "$backup_dir" -xdev -type f -exec setfacl -m \
     "u:$producer:rw,g:$backup_group:r,g:$share_group:$backup_file_permissions,o::---" -- {} +
-runuser -u "$producer" -- test -w "$backup_dir" ||
-    die "$producer ne peut pas écrire dans $backup_dir. Vérifier les droits sur le montage."
+runuser -u "$producer" -- test -w "$backup_dir" &&
+    runuser -u "$producer" -- test -x "$backup_dir" ||
+    die "$producer ne peut pas écrire dans $backup_dir. Vérifier les droits sur le dossier et ses parents."
 if [[ -n $agent ]]; then
     runuser -u "$agent" -- test -r "$backup_dir" && runuser -u "$agent" -- test -x "$backup_dir" ||
-        die "$agent ne peut pas lire $backup_dir. Vérifier les droits sur le montage."
+        die "$agent ne peut pas lire $backup_dir. Vérifier les droits sur le dossier et ses parents."
 fi
 runuser -u "$guest_user" -- test -r "$docs_dir" &&
     runuser -u "$guest_user" -- test -w "$docs_dir" &&
     runuser -u "$guest_user" -- test -x "$docs_dir" ||
-    die "Le compte invité ne peut pas accéder à $docs_dir. Vérifier les droits sur le montage."
+    die "Le compte invité ne peut pas accéder à $docs_dir. Vérifier les droits sur le dossier et ses parents."
 runuser -u "$guest_user" -- test -r "$backup_dir" &&
     runuser -u "$guest_user" -- test -x "$backup_dir" ||
-    die "Le compte invité ne peut pas lire $backup_dir. Vérifier les droits sur le montage."
+    die "Le compte invité ne peut pas lire $backup_dir. Vérifier les droits sur le dossier et ses parents."
 if [[ $backup_read_only == no ]]; then
     runuser -u "$guest_user" -- test -w "$backup_dir" ||
-        die "Le compte invité ne peut pas écrire dans $backup_dir. Vérifier les droits sur le montage."
+        die "Le compte invité ne peut pas écrire dans $backup_dir. Vérifier les droits sur le dossier et ses parents."
 fi
 
 backup=$(mktemp /var/backups/smb.conf.manta.XXXXXXXX)
