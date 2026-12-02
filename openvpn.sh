@@ -672,8 +672,9 @@ class Synchronizer:
                     pending['days'] = days
                     self.save()
                 draft.unlink(missing_ok=True)
+                # Angristan attribue sinon le profil au compte qui a lancé sudo.
                 run(str(INSTALLER), '--no-log', 'client', 'add', cn, '--cert-days', str(days),
-                    '--output', str(draft), cwd=self.spool)
+                    '--output', str(draft), cwd=self.spool, extra_env={'SUDO_USER': 'root'})
                 certificate = read_index()[cn]
             if not certificate.is_valid():
                 raise ValueError(f'Certificat en attente invalide : {cn}.')
