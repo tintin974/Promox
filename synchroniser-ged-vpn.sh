@@ -113,7 +113,7 @@ printf 'Tunnel actif. Destination : %s via %s.\n' "$receiver" "$device"
 ssh_command="ssh -F /dev/null -p 22 -b $vpn_ip -i $key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes"
 ssh_command+=' -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no'
 ssh_command+=' -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -S none'
-rsync_options=(--recursive --times --itemize-changes --timeout=120)
+rsync_options=(--recursive --times --omit-dir-times --itemize-changes --timeout=120)
 if (( ! apply )); then
     rsync_options+=(--dry-run)
     printf 'Simulation : aucun fichier ne sera copié.\n'
