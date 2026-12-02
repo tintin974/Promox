@@ -1,0 +1,10 @@
+[Unit]
+Description=Envoi quotidien du dossier GED à minuit
+
+[Timer]
+OnCalendar=*-*-* 00:00:00 Indian/Reunion
+AccuracySec=1s
+Unit=synchroniser-ged-vpn.service
+
+[Install]
+WantedBy=timers.target

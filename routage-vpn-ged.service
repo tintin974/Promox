@@ -1,0 +1,13 @@
+[Unit]
+Description=Routage OpenVPN vers le récepteur GED
+Requires=iptables-openvpn.service
+After=iptables-openvpn.service
+PartOf=iptables-openvpn.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/activer-routage-vpn-ged.sh
+
+[Install]
+WantedBy=multi-user.target

@@ -112,6 +112,7 @@ printf 'Tunnel actif. Destination : %s via %s.\n' "$receiver" "$device"
 
 ssh_command="ssh -F /dev/null -p 22 -b $vpn_ip -i $key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes"
 ssh_command+=' -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no'
+if [[ ! -t 0 ]]; then ssh_command+=' -o BatchMode=yes'; fi
 ssh_command+=' -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -S none'
 # Les profils VPN peuvent contenir des clés privées.
 rsync_options=(--recursive --times --omit-dir-times --itemize-changes --timeout=120

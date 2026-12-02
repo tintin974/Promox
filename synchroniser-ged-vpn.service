@@ -1,0 +1,10 @@
+[Unit]
+Description=Envoi du dossier GED par OpenVPN et SSH
+Wants=network-online.target
+After=network-online.target
+RequiresMountsFor=/home/partage/GED
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=/usr/local/sbin/synchroniser-ged-vpn.sh --appliquer /etc/openvpn/client/tintin-Backup202612.ovpn /root/.ssh/manta-documents-auto
