@@ -58,10 +58,38 @@ Les stratégies de groupe `MachinePolicy` et `UserPolicy` sont prioritaires sur 
 
 Une stratégie d’entreprise peut continuer à bloquer l’accès invité ou à exiger la signature ou le chiffrement. [Documentation Microsoft sur les stratégies SMB](https://learn.microsoft.com/windows-server/storage/file-server/enable-insecure-guest-logons-smb2-and-smb3)
 
+### Si `EnableInsecureGuestLogons` reste à `False`
+
+Dans **PowerShell administrateur** sur le poste concerné, lisez la valeur de stratégie.
+
+```powershell
+reg.exe query "HKLM\SOFTWARE\Policies\Microsoft\Windows\LanmanWorkstation" /v AllowInsecureGuestAuth
+```
+
+| Résultat | Interprétation |
+| --- | --- |
+| `0x0` | La valeur de stratégie interdit l’accès invité. |
+| `0x1` | La valeur de stratégie autorise l’accès invité. Comparez avec le résultat de `Get-SmbClientConfiguration`. |
+| Clé ou valeur introuvable | Aucune valeur n’est définie à cet emplacement. |
+
+Si le poste est géré par une organisation, demandez à son administrateur de vérifier la stratégie appliquée. Sur un poste que vous administrez vous-même, vous pouvez définir la valeur locale avec cette commande. Elle s’applique à tout le client SMB du poste. [Procédure Microsoft](https://learn.microsoft.com/en-us/troubleshoot/windows-client/networking/cannot-access-shared-folder-file-explorer)
+
+```powershell
+reg.exe add "HKLM\SOFTWARE\Policies\Microsoft\Windows\LanmanWorkstation" /v AllowInsecureGuestAuth /t REG_DWORD /d 1 /f
+```
+
+Vérifiez `EnableInsecureGuestLogons`, `RequireSecuritySignature` et `RequireEncryption` avec la commande de vérification ci-dessus, puis rouvrez le partage.
+
 ## Réactiver les protections
 
 Depuis PowerShell administrateur, rétablissez l’interdiction des connexions invitées et l’obligation de signature.
 
 ```powershell
 Set-SmbClientConfiguration -EnableInsecureGuestLogons $false -RequireSecuritySignature $true -Force
+```
+
+Si vous avez activé l’accès invité avec la valeur de stratégie locale ci-dessus, remettez aussi cette valeur à `0` sur le poste que vous administrez.
+
+```powershell
+reg.exe add "HKLM\SOFTWARE\Policies\Microsoft\Windows\LanmanWorkstation" /v AllowInsecureGuestAuth /t REG_DWORD /d 0 /f
 ```
