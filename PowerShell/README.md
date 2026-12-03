@@ -20,7 +20,27 @@ Appliquez ensuite les réglages.
 
 Le script affiche les réglages après exécution. Le résultat attendu est `EnableInsecureGuestLogons = True` et `RequireSecuritySignature = False`. Ouvrez ensuite le partage dans l’Explorateur, par exemple `\\HFSQL\ged`.
 
-Si Windows bloque un fichier téléchargé, vérifiez sa provenance avant d’utiliser `Unblock-File -LiteralPath .\Activer-SmbInvite.ps1`. Une stratégie d’entreprise peut continuer à bloquer l’accès invité ou à exiger la signature ou le chiffrement. [Documentation Microsoft sur les stratégies SMB](https://learn.microsoft.com/windows-server/storage/file-server/enable-insecure-guest-logons-smb2-and-smb3)
+## Si PowerShell bloque l’exécution du script
+
+Si PowerShell indique que l’exécution de scripts est désactivée, ouvrez **Windows PowerShell en tant qu’administrateur** et placez-vous dans le dossier `PowerShell` sur le poste Windows. Vérifiez que le fichier provient bien de ce dépôt, puis collez cette ligne.
+
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned -Force -ErrorAction Stop; Unblock-File -LiteralPath .\Activer-SmbInvite.ps1 -ErrorAction Stop; .\Activer-SmbInvite.ps1
+```
+
+`RemoteSigned` s’applique uniquement à la fenêtre PowerShell ouverte. `Unblock-File` retire le marquage de téléchargement du fichier indiqué. Pour simuler la modification SMB, ajoutez `-WhatIf` à la fin de la ligne.
+
+Si le script reste bloqué, affichez les stratégies en vigueur.
+
+```powershell
+Get-ExecutionPolicy -List
+```
+
+Les stratégies de groupe `MachinePolicy` et `UserPolicy` sont prioritaires sur `Process`. [Documentation Microsoft sur les stratégies d’exécution PowerShell](https://learn.microsoft.com/powershell/module/microsoft.powershell.core/about/about_execution_policies)
+
+## Si Windows refuse encore l’accès invité
+
+Une stratégie d’entreprise peut continuer à bloquer l’accès invité ou à exiger la signature ou le chiffrement. [Documentation Microsoft sur les stratégies SMB](https://learn.microsoft.com/windows-server/storage/file-server/enable-insecure-guest-logons-smb2-and-smb3)
 
 ## Réactiver les protections
 
