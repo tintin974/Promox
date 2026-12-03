@@ -28,11 +28,13 @@ Sur le poste Windows qui doit ouvrir le partage, lancez **Windows PowerShell en 
 Set-SmbClientConfiguration -EnableInsecureGuestLogons $true -RequireSecuritySignature $false -Force
 ```
 
-Vérifiez que `EnableInsecureGuestLogons` vaut `True` et que `RequireSecuritySignature` vaut `False`.
+Vérifiez les réglages effectifs du client SMB.
 
 ```powershell
-Get-SmbClientConfiguration | Format-List EnableInsecureGuestLogons,RequireSecuritySignature
+Get-SmbClientConfiguration | Format-List EnableInsecureGuestLogons,RequireSecuritySignature,RequireEncryption
 ```
+
+Pour l’accès invité, `EnableInsecureGuestLogons` doit valoir `True`, `RequireSecuritySignature` doit valoir `False` et `RequireEncryption` doit valoir `False` lorsque ce dernier réglage est disponible. La commande d’activation ci-dessus modifie les deux premiers réglages.
 
 ## Si PowerShell bloque l’exécution du script
 
