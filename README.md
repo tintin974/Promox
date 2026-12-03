@@ -92,6 +92,8 @@ Pour un partage, indiquez le **nom visible sur le réseau** et le **chemin compl
 
 Le script sauvegarde et valide `/etc/samba/smb.conf` et applique les ACL à l’emplacement choisi après confirmation. Le retrait d’un partage retire sa publication Samba et ferme ses connexions, tout en conservant le dossier et ses fichiers. Le mode invité en écriture permet aussi de supprimer les fichiers du partage. Windows peut bloquer les connexions invitées selon sa configuration SMB. [Documentation Microsoft sur l’accès SMB invité](https://learn.microsoft.com/windows-server/storage/file-server/enable-insecure-guest-logons-smb2-and-smb3)
 
+Pour le poste Windows, consultez la [procédure PowerShell d’accès SMB invité](PowerShell/README.md).
+
 ## Synchroniser la GED par VPN et SSH
 
 L’envoi est à sens unique. Le serveur principal envoie le contenu de `/home/partage/GED/` à `sync-manta@192.168.1.232`, dans le dossier reçu par `rrsync`, normalement `/srv/ged/`. Le script ouvre son interface `tun-ged`, vérifie la route de la destination et ferme le tunnel à la fin. Il conserve les fichiers supplémentaires à destination, maintient les dates des fichiers et exclut les noms terminés par `.ovpn` quelle que soit leur casse. Vérifiez aussi le contenu des archives avant de les inclure dans l’envoi, car le filtre s’applique à leur nom.
