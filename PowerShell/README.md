@@ -20,6 +20,20 @@ Appliquez ensuite les réglages.
 
 Le script affiche les réglages après exécution. Le résultat attendu est `EnableInsecureGuestLogons = True` et `RequireSecuritySignature = False`. Ouvrez ensuite le partage dans l’Explorateur, par exemple `\\HFSQL\ged`.
 
+## Activer l’accès invité sans lancer le script
+
+Sur le poste Windows qui doit ouvrir le partage, lancez **Windows PowerShell en tant qu’administrateur** et collez cette ligne.
+
+```powershell
+Set-SmbClientConfiguration -EnableInsecureGuestLogons $true -RequireSecuritySignature $false -Force
+```
+
+Vérifiez que `EnableInsecureGuestLogons` vaut `True` et que `RequireSecuritySignature` vaut `False`.
+
+```powershell
+Get-SmbClientConfiguration | Format-List EnableInsecureGuestLogons,RequireSecuritySignature
+```
+
 ## Si PowerShell bloque l’exécution du script
 
 Si PowerShell indique que l’exécution de scripts est désactivée, ouvrez **Windows PowerShell en tant qu’administrateur** et placez-vous dans le dossier `PowerShell` sur le poste Windows. Vérifiez que le fichier provient bien de ce dépôt, puis collez cette ligne.
